@@ -84,7 +84,7 @@ Once the plug-in builds, you'll want a scene to exercise it in. A few options:
 - **[Wwise Integration Demo Sample](https://www.audiokinetic.com/en/public-library/2025.1.7_9143/?source=SDK&id=soundengine_integration_samplecode.html)**: a lightweight executable with various demos that you can build and modify yourself.
 - **[Wwise sample games](https://www.audiokinetic.com/en/learning/samples/?searchToken=eyJwZ0Nfc2FtIjoiMSIsInBnU19zYW0iOiIxMDAiLCJzYW1fc3QiOiIifQ%3D%3D)** provided by Audiokinetic.
 
-We don't ship a dedicated sample scene for spatial audio testing yet.
+[tools/integration-demo](../tools/integration-demo/README.md) adds a Spatial Clustering page to a copy of the Integration Demo, with ships at EVE distances, a live view of the clusters and jitter metrics.
 
 ## Debugging
 
