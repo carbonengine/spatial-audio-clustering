@@ -60,6 +60,8 @@ struct ClusterParams
     uint32_t excludePriorityAbove = 100; ///< Inputs with a higher priority are never merged.
     bool loudnessWeighting = true;       ///< Weights cluster positions by input loudness.
     float loudnessSmoothing = 0.f;       ///< Per-frame smoothing coefficient for input loudness, from 0 up to but not including 1.
+    float positionSmoothing = 0.f;       ///< Per-frame coefficient, from 0 up to but not including 1, with which an input's pull on its cluster's reported position fades in after it joins and fades out after it leaves; 0 switches smoothing off. It never changes which inputs share a cluster.
+    float maxDistance = 0.f;             ///< Largest distance between an input and a cluster for the input to join it, and between two clusters for them to merge; 0 means no limit.
 };
 
 /** @brief One input object for a cluster engine update. */
@@ -78,8 +80,8 @@ struct ClusterInfo
 {
     uint32_t id;             ///< Cluster ID, reused only after the cluster is gone.
     bool isNew;              ///< True on the first frame the cluster is reported.
-    ClusterVec3 position;    ///< Weighted position of the cluster relative to the listener.
-    float angularRadius;     ///< Largest angle in degrees between a contributing input and the cluster direction.
+    ClusterVec3 position;    ///< Weighted position of the cluster relative to the listener, smoothed when positionSmoothing is above 0.
+    float angularRadius;     ///< Largest angle in degrees between a contributing input and the direction of the reported position.
     uint32_t priority;       ///< Highest priority among the contributing inputs.
     uint32_t memberCount;    ///< Number of inputs that contribute to the cluster in this frame.
     uint32_t representative; ///< Index in this frame's input array of the representative input: the loudest one when loudness weighting is on, otherwise the first input at full gain.
@@ -261,8 +263,21 @@ private:
     /** @brief Follows the merge targets of a dissolving cluster to a live cluster, or returns an invalid index. */
     uint32_t ResolveMergeTarget(uint32_t in_cluster) const;
 
-    /** @brief Returns the nearest joinable cluster closer than a distance, or an invalid index. */
-    uint32_t FindNearestCluster(uint32_t in_slot, uint32_t in_exclude, double in_maxDistance, const Settings& in_settings) const;
+    /** @brief Returns the nearest joinable cluster closer than an angular distance and, when the squared limit is above 0, closer than a distance in game units, or an invalid index. */
+    uint32_t FindNearestCluster(uint32_t in_slot, uint32_t in_exclude, double in_maxDistance, double in_maxDistanceSq,
+                                const Settings& in_settings) const;
+
+    /** @brief Returns true if an input has a usable direction: a finite position away from the listener. */
+    static bool HasDirection(const Slot& in_slot);
+
+    /** @brief Returns true if an input pulls the position of a cluster it contributes to: false for inputs with no usable direction in a cluster with other home inputs. */
+    bool CountsTowardPosition(const Slot& in_slot, const Cluster& in_cluster) const;
+
+    /** @brief Adds an input's pull on the reported position of a cluster it leaves to the cluster's fading ghost sums. */
+    void AddGhost(Cluster& io_cluster, const Slot& in_slot) const;
+
+    /** @brief Returns an upper bound of the distance in game units between the position of two clusters merged into one and its farthest home input. */
+    double PredictMergedMetres(const Cluster& in_first, const Cluster& in_second) const;
 
     /** @brief Returns true if an input of the given group and centred flag may join the cluster. */
     bool IsJoinable(const Cluster& in_cluster, uint32_t in_group, bool in_centred) const;
@@ -291,10 +306,10 @@ private:
     /** @brief Merges the lighter of two clusters into the other. */
     void MergePair(uint32_t in_first, uint32_t in_second, const Settings& in_settings);
 
-    /** @brief Adds or removes the full weight of an input to the position of a cluster within this update. */
-    void AddDecisionWeight(Cluster& io_cluster, const Slot& in_slot, double in_sign);
+    /** @brief Adds the full weight of an input to the position of a cluster within this update, or removes the share it added. */
+    void AddDecisionWeight(Cluster& io_cluster, Slot& io_slot, double in_sign);
 
-    /** @brief Sets the largest angle between a home input of a cluster and its current direction. */
+    /** @brief Sets the largest angle and distance between a home input of a cluster and its current position. */
     void RefreshHomeRadius(Cluster& io_cluster) const;
 
     /** @brief Sets direction and range of a cluster from its sums. */
@@ -412,5 +427,6 @@ private:
     uint32_t m_contributionCount = 0;                  ///< Number of contributions reported for this frame.
     uint32_t m_budgetHeapSize = 0;                     ///< Number of entries in the budget heap.
     uint32_t m_frame = 0;                              ///< Update counter.
+    float m_positionSmoothing = 0.f;                   ///< Position smoothing coefficient of the current update; 0 when smoothing is off.
     bool m_overBudget = false;                         ///< True if this frame needed more outputs than allowed.
 };

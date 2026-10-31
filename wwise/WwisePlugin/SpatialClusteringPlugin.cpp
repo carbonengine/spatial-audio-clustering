@@ -45,7 +45,9 @@ bool SpatialClusteringPlugin::GetBankParameters(const GUID& in_guidPlatform, AK:
         && in_dataWriter.WriteReal32(m_propertySet.GetReal32(in_guidPlatform, "CCP:holdTime"))
         && in_dataWriter.WriteReal32(m_propertySet.GetReal32(in_guidPlatform, "CCP:crossfadeTime"))
         && in_dataWriter.WriteReal32(m_propertySet.GetReal32(in_guidPlatform, "CCP:distanceSensitivity"))
-        && in_dataWriter.WriteReal32(m_propertySet.GetReal32(in_guidPlatform, "CCP:clusterSpread"));
+        && in_dataWriter.WriteReal32(m_propertySet.GetReal32(in_guidPlatform, "CCP:clusterSpread"))
+        && in_dataWriter.WriteReal32(m_propertySet.GetReal32(in_guidPlatform, "CCP:maxDistance"))
+        && in_dataWriter.WriteReal32(m_propertySet.GetReal32(in_guidPlatform, "CCP:smoothingTime"));
 }
 
 AK_DEFINE_PLUGIN_CONTAINER(SpatialClustering);											// Create a PluginContainer structure that contains the info for our plugin

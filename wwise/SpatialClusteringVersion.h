@@ -27,8 +27,8 @@
 // DLL version, and scripts/package.py reads it to version the Wwise Launcher bundle.
 // Keep this file to plain #defines, since the resource compiler includes it.
 #define SPATIALCLUSTERING_VERSION_MAJOR 3
-#define SPATIALCLUSTERING_VERSION_MINOR 0
+#define SPATIALCLUSTERING_VERSION_MINOR 1
 #define SPATIALCLUSTERING_VERSION_PATCH 0
-#define SPATIALCLUSTERING_VERSION_STRING "3.0.0"
+#define SPATIALCLUSTERING_VERSION_STRING "3.1.0"
 
 #endif // SpatialClusteringVersion_H
