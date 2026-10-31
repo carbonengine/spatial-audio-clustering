@@ -48,12 +48,6 @@ typedef void (*SpatialClusteringDebugObserver)(
  */
 void SetSpatialClusteringDebugObserver(SpatialClusteringDebugObserver in_pObserver, void* in_pCookie);
 
-/**
- * @brief Makes every instance weight its inputs by loudness, as 3.0.0 did, or restores counting each input once.
- * @details For comparing the two weightings in debug views. Builds without SPATIAL_CLUSTERING_DEBUG always count each input once.
- */
-void SetSpatialClusteringDebugLoudnessWeighting(bool in_bLoudnessWeighting);
-
 #endif // SPATIAL_CLUSTERING_DEBUG
 
 #endif // SpatialClusteringDebug_H

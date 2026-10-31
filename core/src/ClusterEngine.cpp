@@ -46,13 +46,7 @@ constexpr size_t kBlockAlignment = 16;
 /** @brief Distance from the listener below which an input has no direction. */
 constexpr float kMinRange = 1e-4f;
 
-/** @brief Weight added to the loudness so that silent inputs still count. */
-constexpr float kLoudnessFloor = 1e-6f;
-
-/** @brief Largest accepted input loudness. */
-constexpr float kMaxLoudness = 1e9f;
-
-/** @brief Largest accepted loudness smoothing coefficient. */
+/** @brief Largest accepted position smoothing coefficient. */
 constexpr float kMaxSmoothing = 0.999999f;
 
 /** @brief Ratio of a circle's circumference to its diameter. */
@@ -341,12 +335,9 @@ struct ClusterEngine::Settings
     double maxDistanceSq;          ///< Square of maxDistance.
     double leaveDistanceSq;        ///< Square of the distance beyond which a home input starts to leave its cluster; 0 means no limit.
     float fadeStep;                ///< Gain change per frame of a crossfade.
-    float loudnessSmoothing;       ///< Per-frame smoothing coefficient of the input loudness.
     float positionSmoothing;       ///< Per-frame coefficient of the pull of inputs on reported positions; 0 when smoothing is off.
     uint32_t dwellFrames;          ///< Frames a change must last before a home input leaves or two clusters merge.
-    uint32_t maxOutputs;           ///< Maximum number of outputs; 0 means no limit.
     uint32_t excludePriorityAbove; ///< Inputs with a higher priority are excluded.
-    bool loudnessWeighting;        ///< Weights cluster positions by input loudness.
 };
 
 struct ClusterEngine::Slot
@@ -357,9 +348,7 @@ struct ClusterEngine::Slot
     float dirZ;           ///< Direction Z of the input from the listener.
     float range;          ///< Distance of the input from the listener.
     float logRange;       ///< Base 2 logarithm of the range, or 0 when distance does not count.
-    float loudness;       ///< Smoothed loudness of the input.
-    float weight;         ///< Weight of the input in cluster positions.
-    float presence;       ///< Share of its weight with which the input pulls its home cluster's reported position, rising to 1 after it joins.
+    float presence;       ///< Share with which the input pulls its home cluster's reported position, rising to 1 after it joins.
     double homeShare;     ///< Share the input adds to the decision sums of its home cluster.
     float fadeStart;      ///< Gain in the home cluster at the start of the frame.
     float fadeEnd;        ///< Gain in the home cluster at the end of the frame.
@@ -371,7 +360,6 @@ struct ClusterEngine::Slot
     uint32_t leaveFrames; ///< Consecutive updates in which the input was outside its home cluster.
     uint32_t primaryLink; ///< Which of the two nodes of the slot, 0 or 1, links the input to its home cluster.
     bool active;          ///< True while the slot holds an input.
-    bool fresh;           ///< True until the loudness of the input has been read once.
     bool clusterable;     ///< False for passthrough inputs.
     bool excluded;        ///< True for inputs that keep a cluster of their own.
     bool centred;         ///< True for inputs too close to the listener to have a direction.
@@ -415,12 +403,12 @@ struct ClusterEngine::Cluster
     uint32_t candidate;             ///< Nearest mergeable cluster in recent updates, or kNone.
     uint32_t candidateGeneration;   ///< Generation of the candidate.
     uint32_t candidateFrames;       ///< Consecutive updates in which the candidate was the nearest mergeable cluster.
-    uint32_t representative;        ///< Input index of the contributing input with the largest weighted gain.
-    double sumX;                    ///< Sum of direction X of the inputs, each times its gain and weight.
-    double sumY;                    ///< Sum of direction Y of the inputs, each times its gain and weight.
-    double sumZ;                    ///< Sum of direction Z of the inputs, each times its gain and weight.
-    double sumRange;                ///< Sum of the ranges of the inputs, each times its gain and weight.
-    double sumWeight;               ///< Sum of the gains times the weights of the inputs.
+    uint32_t representative;        ///< Input index of the contributing input with the largest gain.
+    double sumX;                    ///< Sum of direction X of the inputs, each times its gain.
+    double sumY;                    ///< Sum of direction Y of the inputs, each times its gain.
+    double sumZ;                    ///< Sum of direction Z of the inputs, each times its gain.
+    double sumRange;                ///< Sum of the ranges of the inputs, each times its gain.
+    double sumWeight;               ///< Sum of the gains of the inputs.
     float homeMetres;               ///< Largest distance between a home input and the cluster position.
     float reportDirX;               ///< Direction X of the reported position.
     float reportDirY;               ///< Direction Y of the reported position.
@@ -445,13 +433,6 @@ struct ClusterEngine::PendingEntry
 {
     uint64_t key;   ///< Input key.
     uint32_t index; ///< Input index before slots are assigned, slot index after.
-};
-
-struct ClusterEngine::BudgetEntry
-{
-    double cost;      ///< Budget cost of the merge, or a lower bound of it.
-    uint32_t index;   ///< Listed cluster the entry belongs to.
-    uint32_t version; ///< Version of the listed cluster when the entry was pushed.
 };
 
 ClusterEngine::ClusterEngine() = default;
@@ -502,12 +483,7 @@ void ClusterEngine::Term()
     m_pScratchClass = nullptr;
     m_pScratchPartner = nullptr;
     m_pScratchOrder = nullptr;
-    m_pScratchCost = nullptr;
-    m_pScratchAlive = nullptr;
-    m_pScratchBound = nullptr;
-    m_pScratchCosLimit = nullptr;
-    m_pScratchVersion = nullptr;
-    m_pBudgetHeap = nullptr;
+    m_pScratchDistance = nullptr;
     m_slotCapacity = 0;
     m_clusterCapacity = 0;
     m_hashMask = 0;
@@ -533,7 +509,6 @@ bool ClusterEngine::Update(const ClusterInput* in_pInputs, uint32_t in_numInputs
     Settings settings;
     MakeSettings(in_params, settings);
     ++m_frame;
-    m_overBudget = false;
     m_positionSmoothing = settings.positionSmoothing;
 
     MapInputs(in_pInputs, in_numInputs);
@@ -543,7 +518,6 @@ bool ClusterEngine::Update(const ClusterInput* in_pInputs, uint32_t in_numInputs
     ProcessLeaves(settings);
     PlacePendingInputs(settings);
     MergeNearbyClusters(settings);
-    EnforceBudget(settings);
     BuildReport();
     FlushReleasedClusters();
     return true;
@@ -571,11 +545,6 @@ const ClusterContribution& ClusterEngine::GetContribution(uint32_t in_index) con
     return in_index < m_contributionCount ? m_pContributions[in_index] : s_empty;
 }
 
-bool ClusterEngine::IsOverBudget() const
-{
-    return m_overBudget;
-}
-
 void ClusterEngine::MakeSettings(const ClusterParams& in_params, Settings& out_settings)
 {
     const double joinAngle = ReadParam(in_params.joinAngle, 0.0, 0.0, 180.0);
@@ -584,7 +553,6 @@ void ClusterEngine::MakeSettings(const ClusterParams& in_params, Settings& out_s
     const double nearFieldRadius = IsPositiveInfinity(in_params.nearFieldRadius)
                                        ? DBL_MAX
                                        : ReadParam(in_params.nearFieldRadius, 0.0, 0.0, FLT_MAX);
-    const float smoothing = static_cast<float>(ReadParam(in_params.loudnessSmoothing, 0.0, 0.0, kMaxSmoothing));
     const double maxDistance = ReadParam(in_params.maxDistance, 0.0, 0.0, FLT_MAX);
 
     out_settings.joinAngle = joinAngle;
@@ -598,11 +566,8 @@ void ClusterEngine::MakeSettings(const ClusterParams& in_params, Settings& out_s
     out_settings.distanceScale = distanceWeight * joinAngle;
     out_settings.nearFieldRadius = nearFieldRadius;
     out_settings.fadeStep = 1.f / static_cast<float>(MaxOf(in_params.crossfadeFrames, 1u));
-    out_settings.loudnessSmoothing = smoothing;
     out_settings.dwellFrames = in_params.dwellFrames;
-    out_settings.maxOutputs = in_params.maxOutputs;
     out_settings.excludePriorityAbove = in_params.excludePriorityAbove;
-    out_settings.loudnessWeighting = in_params.loudnessWeighting;
 }
 
 bool ClusterEngine::EnsureCapacity(uint32_t in_numInputs)
@@ -664,12 +629,7 @@ bool ClusterEngine::Reserve(uint32_t in_slotCapacity, uint32_t in_clusterCapacit
     const size_t scratchClassAt = TakeBytes(size, sizeof(uint64_t) * in_clusterCapacity);
     const size_t scratchPartnerAt = TakeBytes(size, sizeof(uint32_t) * in_clusterCapacity);
     const size_t scratchOrderAt = TakeBytes(size, sizeof(uint32_t) * in_clusterCapacity);
-    const size_t scratchCostAt = TakeBytes(size, sizeof(double) * in_clusterCapacity);
-    const size_t scratchAliveAt = TakeBytes(size, sizeof(uint8_t) * in_clusterCapacity);
-    const size_t scratchBoundAt = TakeBytes(size, sizeof(uint8_t) * in_clusterCapacity);
-    const size_t scratchCosLimitAt = TakeBytes(size, sizeof(double) * in_clusterCapacity);
-    const size_t scratchVersionAt = TakeBytes(size, sizeof(uint32_t) * in_clusterCapacity);
-    const size_t budgetHeapAt = TakeBytes(size, sizeof(BudgetEntry) * in_clusterCapacity);
+    const size_t scratchDistanceAt = TakeBytes(size, sizeof(double) * in_clusterCapacity);
 
     void* pBlock = m_pAllocator->Alloc(size);
     if (pBlock == nullptr)
@@ -718,13 +678,7 @@ bool ClusterEngine::Reserve(uint32_t in_slotCapacity, uint32_t in_clusterCapacit
     m_pScratchClass = reinterpret_cast<uint64_t*>(pBase + scratchClassAt);
     m_pScratchPartner = reinterpret_cast<uint32_t*>(pBase + scratchPartnerAt);
     m_pScratchOrder = reinterpret_cast<uint32_t*>(pBase + scratchOrderAt);
-    m_pScratchCost = reinterpret_cast<double*>(pBase + scratchCostAt);
-    m_pScratchAlive = reinterpret_cast<uint8_t*>(pBase + scratchAliveAt);
-    m_pScratchBound = reinterpret_cast<uint8_t*>(pBase + scratchBoundAt);
-    m_pScratchCosLimit = reinterpret_cast<double*>(pBase + scratchCosLimitAt);
-    m_pScratchVersion = reinterpret_cast<uint32_t*>(pBase + scratchVersionAt);
-    m_pBudgetHeap = reinterpret_cast<BudgetEntry*>(pBase + budgetHeapAt);
-    m_budgetHeapSize = 0;
+    m_pScratchDistance = reinterpret_cast<double*>(pBase + scratchDistanceAt);
     m_slotCapacity = in_slotCapacity;
     m_clusterCapacity = in_clusterCapacity;
     m_hashMask = hashCapacity - 1u;
@@ -775,14 +729,11 @@ void ClusterEngine::ClearState()
     m_slotEnd = 0;
     m_clusterEnd = 0;
     m_liveClusters = 0;
-    m_activeClusters = 0;
     m_releasedCount = 0;
     m_pendingCount = 0;
-    m_passthroughCount = 0;
     m_infoCount = 0;
     m_contributionCount = 0;
     m_frame = 0;
-    m_overBudget = false;
     RebuildFreeSlots();
     RebuildFreeClusters();
 }
@@ -912,10 +863,6 @@ uint32_t ClusterEngine::AllocateCluster()
 void ClusterEngine::ReleaseCluster(uint32_t in_cluster)
 {
     Cluster& cluster = m_pClusters[in_cluster];
-    if (!cluster.dissolving)
-    {
-        --m_activeClusters;
-    }
     cluster.used = false;
     cluster.dissolving = false;
     --m_liveClusters;
@@ -1045,7 +992,6 @@ void ClusterEngine::InitSlot(uint32_t in_slot, uint32_t in_inputIndex, const Clu
     slot.priority = in_input.priority;
     slot.group = in_input.group;
     slot.active = true;
-    slot.fresh = true;
     slot.clusterable = in_input.clusterable;
 }
 
@@ -1083,7 +1029,6 @@ void ClusterEngine::DetachSlot(uint32_t in_slot)
 
 void ClusterEngine::UpdateSlots(const ClusterInput* in_pInputs, const Settings& in_settings)
 {
-    m_passthroughCount = 0;
     for (uint32_t slotIndex = 0; slotIndex < m_slotEnd; ++slotIndex)
     {
         Slot& slot = m_pSlots[slotIndex];
@@ -1095,7 +1040,6 @@ void ClusterEngine::UpdateSlots(const ClusterInput* in_pInputs, const Settings& 
         slot.priority = input.priority;
         if (!slot.clusterable)
         {
-            ++m_passthroughCount;
             continue;
         }
 
@@ -1126,18 +1070,6 @@ void ClusterEngine::UpdateSlots(const ClusterInput* in_pInputs, const Settings& 
         slot.range = static_cast<float>(MinOf(range, static_cast<double>(FLT_MAX)));
         slot.logRange = in_settings.distanceScale > 0.0 ? LogRange(slot.range) : 0.f;
 
-        const float loudness = IsFiniteFloat(input.loudness) ? MinOf(MaxOf(input.loudness, 0.f), kMaxLoudness) : 0.f;
-        if (slot.fresh)
-        {
-            slot.loudness = loudness;
-            slot.fresh = false;
-        }
-        else
-        {
-            const float smoothing = in_settings.loudnessSmoothing;
-            slot.loudness = smoothing * slot.loudness + (1.f - smoothing) * loudness;
-        }
-        slot.weight = in_settings.loudnessWeighting ? slot.loudness + kLoudnessFloor : 1.f;
         if (in_settings.positionSmoothing > 0.f)
         {
             slot.presence = 1.f - (1.f - slot.presence) * in_settings.positionSmoothing;
@@ -1205,8 +1137,8 @@ void ClusterEngine::RefreshCluster(uint32_t in_cluster)
     uint32_t priority = 0;
     bool excluded = false;
     uint32_t representative = kNone;
-    double bestLoudnessEnd = -1.0;
-    double bestLoudnessStart = -1.0;
+    double bestShareEnd = -1.0;
+    double bestShareStart = -1.0;
 
     for (uint32_t node = cluster.head; node != kNone; node = m_pNodes[node].next)
     {
@@ -1216,7 +1148,7 @@ void ClusterEngine::RefreshCluster(uint32_t in_cluster)
         GetNodeGains(node, gainStart, gainEnd);
         const bool counts = CountsTowardPosition(slot, cluster);
         const bool primary = IsPrimaryNode(node);
-        const double fullShare = static_cast<double>(gainEnd) * slot.weight;
+        const double fullShare = static_cast<double>(gainEnd);
         const double share = counts ? fullShare : 0.0;
         if (primary)
         {
@@ -1230,18 +1162,18 @@ void ClusterEngine::RefreshCluster(uint32_t in_cluster)
         priority = MaxOf(priority, slot.priority);
         excluded = excluded || (slot.excluded && primary);
 
-        const double shareStart = static_cast<double>(gainStart) * slot.weight;
-        if (fullShare > bestLoudnessEnd || (fullShare == bestLoudnessEnd && shareStart > bestLoudnessStart))
+        const double shareStart = static_cast<double>(gainStart);
+        if (fullShare > bestShareEnd || (fullShare == bestShareEnd && shareStart > bestShareStart))
         {
-            bestLoudnessEnd = fullShare;
-            bestLoudnessStart = shareStart;
+            bestShareEnd = fullShare;
+            bestShareStart = shareStart;
             representative = slot.inputIndex;
         }
 
         // An input pulls the reported position of its home cluster only; the cluster it fades out of holds it as a ghost.
         if (smoothing && counts && primary)
         {
-            const double pull = static_cast<double>(slot.presence) * slot.weight;
+            const double pull = static_cast<double>(slot.presence);
             reportX += pull * slot.dirX;
             reportY += pull * slot.dirY;
             reportZ += pull * slot.dirZ;
@@ -1349,7 +1281,7 @@ void ClusterEngine::AddGhost(Cluster& io_cluster, const Slot& in_slot) const
     {
         return;
     }
-    const double pull = static_cast<double>(in_slot.presence) * in_slot.weight;
+    const double pull = static_cast<double>(in_slot.presence);
     io_cluster.ghostX += pull * in_slot.dirX;
     io_cluster.ghostY += pull * in_slot.dirY;
     io_cluster.ghostZ += pull * in_slot.dirZ;
@@ -1423,13 +1355,7 @@ void ClusterEngine::ProcessLeaves(const Settings& in_settings)
         {
             continue;
         }
-        const uint32_t destination = FindLeaveDestination(slotIndex, clusterIndex, in_settings);
-        if (destination == kNone)
-        {
-            slot.leaveFrames = 0;
-            continue;
-        }
-        StartMove(slotIndex, destination, in_settings);
+        StartMove(slotIndex, FindPlacement(slotIndex, clusterIndex, in_settings), in_settings);
     }
 }
 
@@ -1451,16 +1377,16 @@ void ClusterEngine::MergeNearbyClusters(const Settings& in_settings)
     for (uint32_t index = 0; index < count; ++index)
     {
         m_pScratchPartner[index] = kNone;
-        m_pScratchCost[index] = kAnyDistance;
+        m_pScratchDistance[index] = kAnyDistance;
         m_pScratchOrder[index] = index;
     }
     SortIndicesByValue(m_pScratchOrder, count, m_pScratchZ);
 
     auto keepCloser = [this](uint32_t in_index, uint32_t in_other, double in_distance) {
-        if (in_distance < m_pScratchCost[in_index] ||
-            (in_distance == m_pScratchCost[in_index] && in_other < m_pScratchPartner[in_index]))
+        if (in_distance < m_pScratchDistance[in_index] ||
+            (in_distance == m_pScratchDistance[in_index] && in_other < m_pScratchPartner[in_index]))
         {
-            m_pScratchCost[in_index] = in_distance;
+            m_pScratchDistance[in_index] = in_distance;
             m_pScratchPartner[in_index] = in_other;
         }
     };
@@ -1523,303 +1449,6 @@ void ClusterEngine::MergeNearbyClusters(const Settings& in_settings)
             MergePair(m_pScratchIds[index], partnerId, in_settings);
         }
     }
-}
-
-void ClusterEngine::EnforceBudget(const Settings& in_settings)
-{
-    if (in_settings.maxOutputs == 0 || GetOutputDemand() <= in_settings.maxOutputs)
-    {
-        return;
-    }
-
-    const uint32_t count = GatherMergeableClusters();
-    m_budgetHeapSize = 0;
-    for (uint32_t index = 0; index < count; ++index)
-    {
-        m_pScratchAlive[index] = 1;
-        m_pScratchVersion[index] = 0;
-        m_pScratchOrder[index] = index;
-    }
-    FindAllBudgetPartners(count, in_settings);
-    for (uint32_t index = 0; index < count; ++index)
-    {
-        PushBudgetEntry(index, count);
-    }
-
-    uint32_t listCount = count;
-    while (GetOutputDemand() > in_settings.maxOutputs)
-    {
-        const uint32_t pick = PopBudgetPick(listCount, in_settings);
-        if (pick == kNone)
-        {
-            m_overBudget = true;
-            return;
-        }
-
-        const uint32_t partner = m_pScratchPartner[pick];
-        const Cluster& pickCluster = m_pClusters[m_pScratchIds[pick]];
-        const Cluster& partnerCluster = m_pClusters[m_pScratchIds[partner]];
-        const bool pickIsSource = pickCluster.sumWeight < partnerCluster.sumWeight ||
-                                  (pickCluster.sumWeight == partnerCluster.sumWeight && m_pScratchIds[pick] > m_pScratchIds[partner]);
-        const uint32_t sourceIndex = pickIsSource ? pick : partner;
-        const uint32_t targetIndex = pickIsSource ? partner : pick;
-
-        MergeInto(m_pScratchIds[sourceIndex], m_pScratchIds[targetIndex], in_settings);
-        m_pScratchAlive[sourceIndex] = 0;
-        listCount = RemoveFromBudgetList(sourceIndex, listCount);
-        StoreScratchCluster(targetIndex, m_pScratchIds[targetIndex]);
-        UpdateBudgetPartners(sourceIndex, targetIndex, listCount, in_settings);
-    }
-}
-
-uint32_t ClusterEngine::RemoveFromBudgetList(uint32_t in_index, uint32_t in_listCount)
-{
-    uint32_t low = 0;
-    uint32_t high = in_listCount;
-    while (low < high)
-    {
-        const uint32_t middle = low + (high - low) / 2u;
-        if (m_pScratchOrder[middle] < in_index)
-        {
-            low = middle + 1u;
-        }
-        else
-        {
-            high = middle;
-        }
-    }
-    if (low >= in_listCount || m_pScratchOrder[low] != in_index)
-    {
-        return in_listCount;
-    }
-    memmove(m_pScratchOrder + low, m_pScratchOrder + low + 1u, sizeof(uint32_t) * (in_listCount - low - 1u));
-    return in_listCount - 1u;
-}
-
-void ClusterEngine::FindAllBudgetPartners(uint32_t in_count, const Settings& in_settings)
-{
-    for (uint32_t index = 0; index < in_count; ++index)
-    {
-        m_pScratchPartner[index] = kNone;
-        m_pScratchCost[index] = kAnyDistance;
-        m_pScratchCosLimit[index] = kNoCosineLimit;
-        m_pScratchBound[index] = 0;
-    }
-    for (uint32_t first = 0; first < in_count; ++first)
-    {
-        const uint64_t firstClass = m_pScratchClass[first];
-        const float firstX = m_pScratchX[first];
-        const float firstY = m_pScratchY[first];
-        const float firstZ = m_pScratchZ[first];
-        for (uint32_t second = first + 1u; second < in_count; ++second)
-        {
-            if (m_pScratchClass[second] != firstClass)
-            {
-                continue;
-            }
-            const double dot = firstX * m_pScratchX[second] + firstY * m_pScratchY[second] + firstZ * m_pScratchZ[second];
-            if (dot <= m_pScratchCosLimit[first] && dot <= m_pScratchCosLimit[second])
-            {
-                continue;
-            }
-            const double cost = GetBudgetCost(first, second, in_settings);
-            if (dot > m_pScratchCosLimit[first] && cost < m_pScratchCost[first])
-            {
-                SetBudgetPartner(first, second, cost);
-            }
-            if (dot > m_pScratchCosLimit[second] && cost < m_pScratchCost[second])
-            {
-                SetBudgetPartner(second, first, cost);
-            }
-        }
-    }
-}
-
-void ClusterEngine::SetBudgetPartner(uint32_t in_index, uint32_t in_partner, double in_cost)
-{
-    m_pScratchPartner[in_index] = in_partner;
-    m_pScratchCost[in_index] = in_cost;
-    m_pScratchBound[in_index] = 0;
-    m_pScratchCosLimit[in_index] = CosineLimit(in_cost / (1.0 + m_pClusters[m_pScratchIds[in_index]].priority / 100.0));
-}
-
-void ClusterEngine::UpdateBudgetPartners(uint32_t in_source, uint32_t in_target, uint32_t in_listCount, const Settings& in_settings)
-{
-    const uint64_t targetClass = m_pScratchClass[in_target];
-    const float targetX = m_pScratchX[in_target];
-    const float targetY = m_pScratchY[in_target];
-    const float targetZ = m_pScratchZ[in_target];
-    const double targetFactor = 1.0 + m_pClusters[m_pScratchIds[in_target]].priority / 100.0;
-    uint32_t targetPartner = kNone;
-    double targetCost = kAnyDistance;
-    double targetCosLimit = kNoCosineLimit;
-    for (uint32_t position = 0; position < in_listCount; ++position)
-    {
-        const uint32_t index = m_pScratchOrder[position];
-        if (index == in_target)
-        {
-            continue;
-        }
-        bool changed = false;
-        const uint32_t best = m_pScratchPartner[index];
-        if (m_pScratchBound[index] == 0 && (best == in_source || best == in_target))
-        {
-            m_pScratchBound[index] = 1;
-            m_pScratchPartner[index] = kNone;
-            changed = true;
-        }
-        if (m_pScratchClass[index] == targetClass)
-        {
-            const double dot = targetX * m_pScratchX[index] + targetY * m_pScratchY[index] + targetZ * m_pScratchZ[index];
-            const bool checkTarget = dot > targetCosLimit;
-            const bool checkIndex = dot > m_pScratchCosLimit[index];
-            if (checkTarget || checkIndex)
-            {
-                const double cost = GetBudgetCost(in_target, index, in_settings);
-                if (checkTarget && cost < targetCost)
-                {
-                    targetPartner = index;
-                    targetCost = cost;
-                    targetCosLimit = CosineLimit(cost / targetFactor);
-                }
-                const double current = m_pScratchCost[index];
-                const bool cheaper = m_pScratchBound[index] != 0
-                                         ? cost < current
-                                         : cost < current || (cost == current && in_target < m_pScratchPartner[index]);
-                if (checkIndex && cheaper)
-                {
-                    SetBudgetPartner(index, in_target, cost);
-                    changed = true;
-                }
-            }
-        }
-        if (changed)
-        {
-            PushBudgetEntry(index, in_listCount);
-        }
-    }
-    m_pScratchPartner[in_target] = targetPartner;
-    m_pScratchCost[in_target] = targetCost;
-    m_pScratchCosLimit[in_target] = targetCosLimit;
-    m_pScratchBound[in_target] = 0;
-    PushBudgetEntry(in_target, in_listCount);
-}
-
-uint32_t ClusterEngine::PopBudgetPick(uint32_t in_listCount, const Settings& in_settings)
-{
-    while (m_budgetHeapSize > 0)
-    {
-        const BudgetEntry top = m_pBudgetHeap[0];
-        --m_budgetHeapSize;
-        m_pBudgetHeap[0] = m_pBudgetHeap[m_budgetHeapSize];
-        SiftBudgetDown(0);
-        if (m_pScratchAlive[top.index] == 0 || m_pScratchVersion[top.index] != top.version)
-        {
-            continue;
-        }
-        if (m_pScratchBound[top.index] != 0)
-        {
-            FindBudgetPartner(top.index, in_listCount, in_settings);
-            PushBudgetEntry(top.index, in_listCount);
-            continue;
-        }
-        return top.index;
-    }
-    return kNone;
-}
-
-void ClusterEngine::PushBudgetEntry(uint32_t in_index, uint32_t in_listCount)
-{
-    ++m_pScratchVersion[in_index];
-    if (m_pScratchBound[in_index] == 0 && m_pScratchPartner[in_index] == kNone)
-    {
-        return;
-    }
-    if (m_budgetHeapSize >= m_clusterCapacity)
-    {
-        RebuildBudgetHeap(in_listCount);
-        return;
-    }
-    const uint32_t position = m_budgetHeapSize++;
-    BudgetEntry& entry = m_pBudgetHeap[position];
-    entry.cost = m_pScratchCost[in_index];
-    entry.index = in_index;
-    entry.version = m_pScratchVersion[in_index];
-    SiftBudgetUp(position);
-}
-
-void ClusterEngine::RebuildBudgetHeap(uint32_t in_listCount)
-{
-    m_budgetHeapSize = 0;
-    for (uint32_t position = 0; position < in_listCount; ++position)
-    {
-        const uint32_t index = m_pScratchOrder[position];
-        if (m_pScratchBound[index] == 0 && m_pScratchPartner[index] == kNone)
-        {
-            continue;
-        }
-        BudgetEntry& entry = m_pBudgetHeap[m_budgetHeapSize++];
-        entry.cost = m_pScratchCost[index];
-        entry.index = index;
-        entry.version = m_pScratchVersion[index];
-    }
-    for (uint32_t position = m_budgetHeapSize / 2u; position-- > 0;)
-    {
-        SiftBudgetDown(position);
-    }
-}
-
-void ClusterEngine::SiftBudgetUp(uint32_t in_position)
-{
-    uint32_t position = in_position;
-    const BudgetEntry entry = m_pBudgetHeap[position];
-    while (position > 0)
-    {
-        const uint32_t parent = (position - 1u) / 2u;
-        if (!IsBudgetEntryBefore(entry, m_pBudgetHeap[parent]))
-        {
-            break;
-        }
-        m_pBudgetHeap[position] = m_pBudgetHeap[parent];
-        position = parent;
-    }
-    m_pBudgetHeap[position] = entry;
-}
-
-void ClusterEngine::SiftBudgetDown(uint32_t in_position)
-{
-    if (in_position >= m_budgetHeapSize)
-    {
-        return;
-    }
-    uint32_t position = in_position;
-    const BudgetEntry entry = m_pBudgetHeap[position];
-    for (;;)
-    {
-        const uint32_t left = position * 2u + 1u;
-        if (left >= m_budgetHeapSize)
-        {
-            break;
-        }
-        uint32_t child = left;
-        const uint32_t right = left + 1u;
-        if (right < m_budgetHeapSize && IsBudgetEntryBefore(m_pBudgetHeap[right], m_pBudgetHeap[left]))
-        {
-            child = right;
-        }
-        if (!IsBudgetEntryBefore(m_pBudgetHeap[child], entry))
-        {
-            break;
-        }
-        m_pBudgetHeap[position] = m_pBudgetHeap[child];
-        position = child;
-    }
-    m_pBudgetHeap[position] = entry;
-}
-
-bool ClusterEngine::IsBudgetEntryBefore(const BudgetEntry& in_first, const BudgetEntry& in_second)
-{
-    return in_first.cost < in_second.cost || (in_first.cost == in_second.cost && in_first.index < in_second.index);
 }
 
 void ClusterEngine::BuildReport()
@@ -1925,24 +1554,6 @@ bool ClusterEngine::IsOutsideCluster(const Slot& in_slot, const Cluster& in_clus
     return AngleFromDot(dot) + rangeTerm > in_settings.leaveAngle;
 }
 
-uint32_t ClusterEngine::FindLeaveDestination(uint32_t in_slot, uint32_t in_from, const Settings& in_settings)
-{
-    if (m_pSlots[in_slot].excluded)
-    {
-        return CreateCluster(in_slot);
-    }
-    const uint32_t nearest = FindNearestCluster(in_slot, in_from, in_settings.joinAngle, in_settings.maxDistanceSq, in_settings);
-    if (nearest != kNone)
-    {
-        return nearest;
-    }
-    if (CanCreateCluster(in_settings))
-    {
-        return CreateCluster(in_slot);
-    }
-    return kNone;
-}
-
 uint32_t ClusterEngine::FindFollowDestination(uint32_t in_slot, uint32_t in_from, const Settings& in_settings)
 {
     const Slot& slot = m_pSlots[in_slot];
@@ -1963,18 +1574,10 @@ uint32_t ClusterEngine::FindPlacement(uint32_t in_slot, uint32_t in_exclude, con
     {
         return CreateCluster(in_slot);
     }
-    uint32_t nearest = FindNearestCluster(in_slot, in_exclude, in_settings.joinAngle, in_settings.maxDistanceSq, in_settings);
+    const uint32_t nearest = FindNearestCluster(in_slot, in_exclude, in_settings);
     if (nearest != kNone)
     {
         return nearest;
-    }
-    if (!CanCreateCluster(in_settings))
-    {
-        nearest = FindNearestCluster(in_slot, in_exclude, in_settings.leaveAngle, in_settings.leaveDistanceSq, in_settings);
-        if (nearest != kNone)
-        {
-            return nearest;
-        }
     }
     return CreateCluster(in_slot);
 }
@@ -2000,19 +1603,18 @@ uint32_t ClusterEngine::ResolveMergeTarget(uint32_t in_cluster) const
     return kNone;
 }
 
-uint32_t ClusterEngine::FindNearestCluster(uint32_t in_slot, uint32_t in_exclude, double in_maxDistance, double in_maxDistanceSq,
-                                           const Settings& in_settings) const
+uint32_t ClusterEngine::FindNearestCluster(uint32_t in_slot, uint32_t in_exclude, const Settings& in_settings) const
 {
     const Slot& slot = m_pSlots[in_slot];
-    const double cosLimit = CosineLimit(in_maxDistance);
     const bool useDistance = in_settings.distanceScale > 0.0;
-    double bestScore = useDistance ? in_maxDistance : cosLimit;
-    double cosBest = cosLimit;
+    double bestScore = useDistance ? in_settings.joinAngle : in_settings.cosJoin;
+    double cosBest = in_settings.cosJoin;
     uint32_t best = kNone;
     // A cluster too far away in game units must not tighten the search bounds, so the check comes before they change.
-    auto isNearEnough = [&slot, in_maxDistanceSq](const Cluster& in_cluster) {
-        return in_maxDistanceSq <= 0.0 || SquaredDistance(slot.dirX, slot.dirY, slot.dirZ, slot.range, in_cluster.dirX, in_cluster.dirY,
-                                                          in_cluster.dirZ, in_cluster.range) <= in_maxDistanceSq;
+    auto isNearEnough = [&slot, &in_settings](const Cluster& in_cluster) {
+        return in_settings.maxDistanceSq <= 0.0 ||
+               SquaredDistance(slot.dirX, slot.dirY, slot.dirZ, slot.range, in_cluster.dirX, in_cluster.dirY, in_cluster.dirZ,
+                               in_cluster.range) <= in_settings.maxDistanceSq;
     };
     for (uint32_t clusterIndex = 0; clusterIndex < m_clusterEnd; ++clusterIndex)
     {
@@ -2056,16 +1658,6 @@ bool ClusterEngine::IsJoinable(const Cluster& in_cluster, uint32_t in_group, boo
            in_cluster.centred == in_centred;
 }
 
-bool ClusterEngine::CanCreateCluster(const Settings& in_settings) const
-{
-    return in_settings.maxOutputs == 0 || GetOutputDemand() < in_settings.maxOutputs;
-}
-
-uint32_t ClusterEngine::GetOutputDemand() const
-{
-    return m_passthroughCount + m_activeClusters;
-}
-
 uint32_t ClusterEngine::CreateCluster(uint32_t in_slot)
 {
     const Slot& slot = m_pSlots[in_slot];
@@ -2094,7 +1686,6 @@ uint32_t ClusterEngine::CreateCluster(uint32_t in_slot)
     cluster.excluded = slot.excluded;
     cluster.centred = slot.centred;
     ++m_liveClusters;
-    ++m_activeClusters;
     return clusterIndex;
 }
 
@@ -2136,11 +1727,7 @@ void ClusterEngine::StartMove(uint32_t in_slot, uint32_t in_cluster, const Setti
 void ClusterEngine::MergeInto(uint32_t in_source, uint32_t in_target, const Settings& in_settings)
 {
     Cluster& source = m_pClusters[in_source];
-    if (!source.dissolving)
-    {
-        source.dissolving = true;
-        --m_activeClusters;
-    }
+    source.dissolving = true;
     source.mergeTarget = in_target;
     source.mergeTargetGeneration = m_pClusters[in_target].generation;
     uint32_t node = source.head;
@@ -2202,7 +1789,7 @@ void ClusterEngine::AddDecisionWeight(Cluster& io_cluster, Slot& io_slot, double
     double share = 0.0;
     if (in_sign > 0.0)
     {
-        share = CountsTowardPosition(io_slot, io_cluster) ? io_slot.weight : 0.0;
+        share = CountsTowardPosition(io_slot, io_cluster) ? 1.0 : 0.0;
         io_slot.homeShare = share;
     }
     else
@@ -2383,54 +1970,6 @@ double ClusterEngine::PredictMergedMetres(const Cluster& in_first, const Cluster
     return MaxOf(firstShift + in_first.homeMetres, secondShift + in_second.homeMetres);
 }
 
-double ClusterEngine::GetBudgetCost(uint32_t in_first, uint32_t in_second, const Settings& in_settings) const
-{
-    const double dot = m_pScratchX[in_first] * m_pScratchX[in_second] + m_pScratchY[in_first] * m_pScratchY[in_second] +
-                       m_pScratchZ[in_first] * m_pScratchZ[in_second];
-    const double distance =
-        AngleFromDot(dot) +
-        in_settings.distanceScale * std::fabs(static_cast<double>(m_pScratchLogRange[in_first]) - m_pScratchLogRange[in_second]);
-    const uint32_t priority =
-        MaxOf(m_pClusters[m_pScratchIds[in_first]].priority, m_pClusters[m_pScratchIds[in_second]].priority);
-    return distance * (1.0 + priority / 100.0);
-}
-
-void ClusterEngine::FindBudgetPartner(uint32_t in_index, uint32_t in_listCount, const Settings& in_settings)
-{
-    const double ownFactor = 1.0 + m_pClusters[m_pScratchIds[in_index]].priority / 100.0;
-    const uint64_t ownClass = m_pScratchClass[in_index];
-    const float ownX = m_pScratchX[in_index];
-    const float ownY = m_pScratchY[in_index];
-    const float ownZ = m_pScratchZ[in_index];
-    uint32_t best = kNone;
-    double bestCost = kAnyDistance;
-    double cosBound = kNoCosineLimit;
-    for (uint32_t position = 0; position < in_listCount; ++position)
-    {
-        const uint32_t other = m_pScratchOrder[position];
-        if (other == in_index || m_pScratchClass[other] != ownClass)
-        {
-            continue;
-        }
-        const double dot = ownX * m_pScratchX[other] + ownY * m_pScratchY[other] + ownZ * m_pScratchZ[other];
-        if (dot <= cosBound)
-        {
-            continue;
-        }
-        const double cost = GetBudgetCost(in_index, other, in_settings);
-        if (cost < bestCost)
-        {
-            bestCost = cost;
-            best = other;
-            cosBound = CosineLimit(bestCost / ownFactor);
-        }
-    }
-    m_pScratchPartner[in_index] = best;
-    m_pScratchCost[in_index] = bestCost;
-    m_pScratchCosLimit[in_index] = cosBound;
-    m_pScratchBound[in_index] = 0;
-}
-
 uint32_t ClusterEngine::GetPrimaryNode(uint32_t in_slot) const
 {
     return in_slot * 2u + m_pSlots[in_slot].primaryLink;
@@ -2515,9 +2054,8 @@ void ClusterEngine::DropHomeInput(uint32_t in_cluster)
 {
     Cluster& cluster = m_pClusters[in_cluster];
     --cluster.homeCount;
-    if (cluster.homeCount == 0 && !cluster.dissolving)
+    if (cluster.homeCount == 0)
     {
         cluster.dissolving = true;
-        --m_activeClusters;
     }
 }

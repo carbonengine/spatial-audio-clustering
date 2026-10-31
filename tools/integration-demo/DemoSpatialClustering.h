@@ -79,11 +79,5 @@ private:
     /** @brief Sends the Hold Time to the plug-in. */
     void OnHoldTimeChanged(void* in_pSender, ControlEvent* in_pEvent);
 
-    /** @brief Sends the Object Limit to the plug-in. */
-    void OnObjectLimitChanged(void* in_pSender, ControlEvent* in_pEvent);
-
-    /** @brief Switches the plug-in between counting each input once and the debug-only loudness weighting of 3.0.0. */
-    void OnWeightingChanged(void* in_pSender, ControlEvent* in_pEvent);
-
     SpatialClusteringDemoState* m_pState; ///< Scenario, observed frames and metrics.
 };

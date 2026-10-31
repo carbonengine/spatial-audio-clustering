@@ -126,14 +126,9 @@
   .choice:hover::before { border-color: var(--ink); }
   .choice[aria-pressed="true"] { color: var(--ink); font-weight: 600; }
   .choice[aria-pressed="true"]::before { background: var(--ink); border-color: var(--ink); }
-  .choice:focus-visible, .segment button:focus-visible, input[type="range"]:focus-visible, .icon-button:focus-visible {
+  .choice:focus-visible, input[type="range"]:focus-visible, .icon-button:focus-visible {
     outline: 2px solid var(--focus); outline-offset: 2px; border-radius: 3px;
   }
-
-  .segment { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; border: 1px solid var(--ink); border-radius: 6px; overflow: hidden; }
-  .segment button { border: 0; background: transparent; padding: 7px 8px; cursor: pointer; font-size: 12px; }
-  .segment button + button { border-left: 1px solid var(--ink); }
-  .segment button[aria-pressed="true"] { background: var(--ink); color: var(--bg); }
 
   .slider { margin: 14px 0 0; }
   .slider:first-of-type { margin-top: 0; }
@@ -269,14 +264,6 @@
       <div class="label">Plug-in</div>
     </section>
     <section>
-      <div class="label">Position weighting</div>
-      <div class="segment" id="weighting">
-        <button type="button" data-value="0" aria-pressed="true">Count</button>
-        <button type="button" data-value="1" aria-pressed="false">Loudness · 3.0.0</button>
-      </div>
-      <div class="hint">Loudness weighting exists only in the debug build, to compare with 3.0.0.</div>
-    </section>
-    <section>
       <div class="hint" id="autorun-note" hidden>An autorun is measuring; the controls are locked until it ends.</div>
       <div class="hint">Drag to pan the view, scroll to zoom, double-click to fit. Click a cluster to follow it.</div>
     </section>
@@ -349,7 +336,6 @@ const SLIDERS = [
   { key: "smoothingTime", name: "Smoothing Time", unit: " ms", min: 0, max: 1000, step: 25, digits: 0, zero: "off" },
   { key: "distanceSensitivity", name: "Distance Sensitivity", unit: "", min: 0, max: 1, step: 0.05, digits: 2 },
   { key: "holdTime", name: "Hold Time", unit: " ms", min: 0, max: 2000, step: 50, digits: 0 },
-  { key: "objectLimit", name: "Object Limit", unit: "", min: 0, max: 64, step: 1, digits: 0, zero: "none" },
 ];
 
 let frame = null;                 // Latest frame from the demo.
@@ -511,7 +497,7 @@ function renderChoices(containerId, names, selected, onPick) {
 function syncControls() {
   const s = frame.settings;
   renderChoices("scenarios", frame.scenarios, frame.scenario, (index) => { send("scenario", index); selectedTrack = null; });
-  const presetIndex = frame.presets.findIndex((p) => SLIDERS.every((d) => Math.abs(p[d.key] - s[d.key]) < 1e-6) && p.loudness === s.loudness);
+  const presetIndex = frame.presets.findIndex((p) => SLIDERS.every((d) => Math.abs(p[d.key] - s[d.key]) < 1e-6));
   renderChoices("presets", frame.presets.map((p) => p.name), presetIndex, (index) => send("preset", index));
   for (const def of SLIDERS) {
     const slider = sliderInputs[def.key];
@@ -524,15 +510,9 @@ function syncControls() {
     slider.input.value = s[def.key];
     showSlider(def, s[def.key]);
   }
-  for (const button of document.querySelectorAll("#weighting button")) {
-    button.setAttribute("aria-pressed", String((button.dataset.value === "1") === s.loudness));
-    button.disabled = frame.autorun;
-  }
   document.getElementById("autorun-note").hidden = !frame.autorun;
   document.getElementById("description").textContent = frame.description;
 }
-
-document.querySelectorAll("#weighting button").forEach((button) => button.addEventListener("click", () => send("loudness", button.dataset.value)));
 
 // ---------------------------------------------------------------------------------------------
 // Stream
@@ -607,7 +587,7 @@ function turningSpeed(track) {
 function shipCounts(clusterIndex) {
   const counts = new Map();
   for (const input of frame.inputs) {
-    if (input[5] === clusterIndex && input[3] >= 0) counts.set(input[3], (counts.get(input[3]) || 0) + 1);
+    if (input[4] === clusterIndex && input[3] >= 0) counts.set(input[3], (counts.get(input[3]) || 0) + 1);
   }
   return [...counts.entries()].sort((a, b) => b[1] - a[1]);
 }
@@ -742,19 +722,19 @@ function drawView() {
   context.lineWidth = 1;
   for (const input of frame.inputs) {
     const p = project([input[0], input[1], input[2]]);
-    if (input[5] >= 0 && clusterPoints[input[5]]) {
-      context.strokeStyle = withAlpha(colors.ink, 0.12 + 0.12 * input[6]);
+    if (input[4] >= 0 && clusterPoints[input[4]]) {
+      context.strokeStyle = withAlpha(colors.ink, 0.12 + 0.12 * input[5]);
       context.beginPath();
       context.moveTo(p[0], p[1]);
-      context.lineTo(clusterPoints[input[5]][0], clusterPoints[input[5]][1]);
+      context.lineTo(clusterPoints[input[4]][0], clusterPoints[input[4]][1]);
       context.stroke();
     }
-    if (input[7] >= 0 && clusterPoints[input[7]]) {
+    if (input[6] >= 0 && clusterPoints[input[6]]) {
       context.strokeStyle = withAlpha(colors.ink, 0.1);
       context.setLineDash([3, 3]);
       context.beginPath();
       context.moveTo(p[0], p[1]);
-      context.lineTo(clusterPoints[input[7]][0], clusterPoints[input[7]][1]);
+      context.lineTo(clusterPoints[input[6]][0], clusterPoints[input[6]][1]);
       context.stroke();
       context.setLineDash([]);
     }
@@ -771,9 +751,8 @@ function drawView() {
   context.fillStyle = withAlpha(colors["ink-2"], 0.75);
   for (const input of frame.inputs) {
     const p = project([input[0], input[1], input[2]]);
-    const r = 1.4 + Math.max(0, Math.min(2.2, Math.log10(Math.max(1e-6, input[4]) * 1000) * 0.75));
     context.beginPath();
-    context.arc(p[0], p[1], r, 0, Math.PI * 2);
+    context.arc(p[0], p[1], 2.5, 0, Math.PI * 2);
     context.fill();
   }
 

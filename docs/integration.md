@@ -7,6 +7,8 @@ The runtime plug-in must come from the same Wwise version as your game, since th
 - **CMake**: build the plug-in from source with your game, see [Build with CMake](building.md#build-with-cmake). Link `SpatialClustering::SpatialClusteringFX`, from `find_package(SpatialClustering CONFIG)` or from `add_subdirectory` on this repository, and include `<AK/Plugin/SpatialClusteringFXFactory.h>` in one source file.
 - **Unity and Unreal**: add the plug-in to your project's Wwise integration the way Audiokinetic describes for plug-ins, using the same files.
 
+The plug-in does not cap the number of objects. To cap it with the Wwise 3D Audio Bed Mixer, see [Object Count](best-practices.md#object-count). The game must then load that effect too: link `Ak3DAudioBedMixerFX.lib` and include `<AK/Plugin/Ak3DAudioBedMixerFXFactory.h>`, or ship `Ak3DAudioBedMixer.dll`. On Windows, `AkPlatformInitSettings::uMaxSystemAudioObjects` sets how many Microsoft Spatial Sound objects the System audio device reserves, 128 by default.
+
 ## Upgrading from 2.0.0 or Earlier
 
 Version 3.0.0 renames the plug-in from ObjectCluster to Spatial Clustering and replaces the clustering and its parameters.

@@ -144,7 +144,6 @@ private:
     {
         MessageKind_CreateFailed, ///< Output objects could not be created.
         MessageKind_OutOfMemory,  ///< Memory ran out.
-        MessageKind_OverBudget,   ///< More outputs were needed than the maximum allows.
         MessageKind_Count         ///< Number of message kinds.
     };
 
