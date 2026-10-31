@@ -69,7 +69,6 @@ struct FrameView
     std::vector<ClusterInput> inputs;                ///< Inputs given to the update.
     std::vector<ClusterInfo> clusters;               ///< Reported clusters.
     std::vector<ClusterContribution> contributions;  ///< Reported contributions.
-    bool overBudget = false;                         ///< Value of IsOverBudget.
     bool updated = false;                            ///< Return value of Update.
 };
 
@@ -114,7 +113,6 @@ struct FrameMetrics
     uint32_t moves = 0;             ///< Existing inputs that started fading into another cluster.
     uint32_t newClusters = 0;       ///< Clusters reported for the first time.
     double maxMemberAngle = 0.0;    ///< Largest angle between a member and its cluster in degrees.
-    bool overBudget = false;        ///< Value of IsOverBudget.
     double updateMicroseconds = 0;  ///< Time spent in Update.
 };
 

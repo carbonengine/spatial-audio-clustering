@@ -91,26 +91,24 @@ private:
     int m_failures = 0; ///< Number of failed checks.
 };
 
-ClusterInput MakeInput(uint64_t in_key, double in_degrees, double in_range, float in_loudness = 0.1f, uint32_t in_group = 0,
+ClusterInput MakeInput(uint64_t in_key, double in_degrees, double in_range, uint32_t in_group = 0,
                        uint32_t in_priority = 50, bool in_clusterable = true)
 {
     ClusterInput input;
     input.key = in_key;
     const double radians = in_degrees * kPi / 180.0;
     input.position = {static_cast<float>(std::sin(radians) * in_range), 0.f, static_cast<float>(std::cos(radians) * in_range)};
-    input.loudness = in_loudness;
     input.priority = in_priority;
     input.group = in_group;
     input.clusterable = in_clusterable;
     return input;
 }
 
-ClusterInput MakeRawInput(uint64_t in_key, float in_x, float in_y, float in_z, float in_loudness = 0.1f)
+ClusterInput MakeRawInput(uint64_t in_key, float in_x, float in_y, float in_z)
 {
     ClusterInput input;
     input.key = in_key;
     input.position = {in_x, in_y, in_z};
-    input.loudness = in_loudness;
     input.priority = 50;
     input.group = 0;
     input.clusterable = true;
@@ -155,15 +153,6 @@ int HomeIdOf(const FrameView& in_view, uint64_t in_key)
         }
     }
     return -1;
-}
-
-float SanitizedLoudness(float in_loudness)
-{
-    if (!std::isfinite(in_loudness) || in_loudness <= 0.f)
-    {
-        return 0.f;
-    }
-    return std::min(in_loudness, 1e9f);
 }
 
 /** @brief Checks the engine output of consecutive frames against the rules every frame must follow. */
@@ -266,8 +255,7 @@ public:
                        "[groups] %s frame %d: cluster %u mixes groups", in_label, in_frame, cluster.id);
             }
 
-            const double weight = in_params.loudnessWeighting ? SanitizedLoudness(input.loudness) + 1e-6 : 1.0;
-            bestShare[contribution.cluster] = std::max(bestShare[contribution.cluster], weight * gainEnd);
+            bestShare[contribution.cluster] = std::max(bestShare[contribution.cluster], static_cast<double>(gainEnd));
 
             if (IsFiniteVec(input.position) && LengthOf(input.position) > 1e-3 && LengthOf(cluster.position) > 1e-3)
             {
@@ -311,9 +299,8 @@ public:
                    in_label, in_frame, cluster.id);
             EXPECT(io_context, cluster.priority == maxPriority[index], "[report] %s frame %d: cluster %u priority %u vs %u",
                    in_label, in_frame, cluster.id, cluster.priority, maxPriority[index]);
-            if (representativeFound[index] && in_params.loudnessSmoothing == 0.f && cluster.representative < inputCount)
+            if (representativeFound[index] && cluster.representative < inputCount)
             {
-                const ClusterInput& representative = in_view.inputs[cluster.representative];
                 double representativeEnd = 0.0;
                 for (const ClusterContribution& contribution : in_view.contributions)
                 {
@@ -322,10 +309,9 @@ public:
                         representativeEnd = contribution.gainEnd;
                     }
                 }
-                const double weight =
-                    in_params.loudnessWeighting ? SanitizedLoudness(representative.loudness) + 1e-6 : 1.0;
-                EXPECT(io_context, weight * representativeEnd >= bestShare[index] * (1.0 - 1e-5),
-                       "[report] %s frame %d: cluster %u representative is not the loudest", in_label, in_frame, cluster.id);
+                EXPECT(io_context, representativeEnd >= bestShare[index] * (1.0 - 1e-5),
+                       "[report] %s frame %d: cluster %u representative does not have the largest gain", in_label, in_frame,
+                       cluster.id);
             }
         }
 
@@ -478,19 +464,17 @@ struct CanonicalFrame
 {
     std::vector<std::tuple<uint32_t, bool, float, float, float, float, uint32_t, uint32_t, uint64_t>> clusters; ///< Clusters with the representative as a key.
     std::vector<std::tuple<uint64_t, uint32_t, float, float>> contributions; ///< Contributions by input key and cluster ID, sorted.
-    bool overBudget = false;                                                  ///< Value of IsOverBudget.
 
     /** @brief Returns true if both frames are equal. */
     bool operator==(const CanonicalFrame& in_other) const
     {
-        return clusters == in_other.clusters && contributions == in_other.contributions && overBudget == in_other.overBudget;
+        return clusters == in_other.clusters && contributions == in_other.contributions;
     }
 };
 
 CanonicalFrame MakeCanonical(const FrameView& in_view)
 {
     CanonicalFrame canonical;
-    canonical.overBudget = in_view.overBudget;
     for (const ClusterInfo& cluster : in_view.clusters)
     {
         const uint64_t representativeKey =
@@ -531,12 +515,9 @@ void TestInvariantsParameterSweep(TestContext& io_context)
         {"dwell1-fade1", [](ClusterParams& io_params) { io_params.dwellFrames = 1; io_params.crossfadeFrames = 1; }},
         {"dwell30-fade10", [](ClusterParams& io_params) { io_params.dwellFrames = 30; io_params.crossfadeFrames = 10; }},
         {"distance0.5", [](ClusterParams& io_params) { io_params.distanceWeight = 0.5f; }},
-        {"loudness-off", [](ClusterParams& io_params) { io_params.loudnessWeighting = false; }},
-        {"smoothing0.9", [](ClusterParams& io_params) { io_params.loudnessSmoothing = 0.9f; }},
         {"join15-leave1", [](ClusterParams& io_params) { io_params.joinAngle = 15.f; io_params.leaveRatio = 1.f; }},
-        {"join180-max1", [](ClusterParams& io_params) { io_params.joinAngle = 180.f; io_params.maxOutputs = 1; }},
+        {"join180", [](ClusterParams& io_params) { io_params.joinAngle = 180.f; }},
         {"join0", [](ClusterParams& io_params) { io_params.joinAngle = 0.f; }},
-        {"max6", [](ClusterParams& io_params) { io_params.maxOutputs = 6; }},
         {"nearfield50", [](ClusterParams& io_params) { io_params.nearFieldRadius = 50.f; io_params.excludePriorityAbove = 70; }},
     };
     const char* names[] = {"cloud", "crossing", "oneshots", "nearfield"};
@@ -664,7 +645,6 @@ void TestJitterMakesNoMoves(TestContext& io_context)
 struct ProbeResult
 {
     bool joinedBase = false;
-    bool overBudget = false;
     size_t clusters = 0;
     float gainStart = 0.f;
     float gainEnd = 0.f;
@@ -686,7 +666,6 @@ ProbeResult RunJoinProbe(TestContext& io_context, const ClusterParams& in_settle
     ProbeResult result;
     const std::vector<Membership> memberships = FindMemberships(view, in_probe.key);
     result.joinedBase = memberships.size() == 1 && static_cast<int>(memberships[0].id) == baseId;
-    result.overBudget = view.overBudget;
     result.clusters = view.clusters.size();
     if (!memberships.empty())
     {
@@ -701,8 +680,6 @@ void TestJoinsWithinJoinAngle(TestContext& io_context)
     // The probes below are laid out around a 5 degree join angle.
     ClusterParams params;
     params.joinAngle = 5.f;
-    ClusterParams budget = params;
-    budget.maxOutputs = 1;
     ClusterParams distance = params;
     distance.distanceWeight = 1.f;
 
@@ -717,13 +694,9 @@ void TestJoinsWithinJoinAngle(TestContext& io_context)
     EXPECT(io_context, !result.joinedBase && result.clusters == 2, "input at 5.1 deg joined with joinAngle 5");
 
     result = RunJoinProbe(io_context, params, params, MakeInput(13, -40.0, 10.0));
-    EXPECT(io_context, !result.joinedBase && result.clusters == 2, "input at -40 deg joined without a budget");
+    EXPECT(io_context, !result.joinedBase && result.clusters == 2, "input at -40 deg joined with joinAngle 5");
 
-    result = RunJoinProbe(io_context, params, budget, MakeInput(14, -40.0, 10.0));
-    EXPECT(io_context, result.joinedBase && result.clusters == 1 && !result.overBudget,
-           "input at -40 deg was not forced into the only cluster by maxOutputs 1");
-
-    result = RunJoinProbe(io_context, params, params, MakeInput(15, 0.0, 10.0, 0.1f, 2));
+    result = RunJoinProbe(io_context, params, params, MakeInput(15, 0.0, 10.0, 2));
     EXPECT(io_context, !result.joinedBase && result.clusters == 2, "input of another group joined");
 
     result = RunJoinProbe(io_context, distance, distance, MakeInput(16, 1.0, 40.0));
@@ -776,121 +749,6 @@ void TestLeaveBound(TestContext& io_context)
             outside.swap(next);
         });
         EXPECT(io_context, worst <= allowed, "%s: worst stay outside leaveAngle %d frames", name, worst);
-    }
-}
-
-void TestBudgetRespected(TestContext& io_context)
-{
-    const char* names[] = {"squeeze", "passthrough"};
-    for (const char* name : names)
-    {
-        const Scenario scenario = LoadScenario(name);
-        int budgetFrames = 0;
-        PlayScenario(scenario, RunOptions(), [&](int in_frame, const FrameView& in_view, const ClusterParams& in_params) {
-            if (in_params.maxOutputs == 0)
-            {
-                return;
-            }
-            ++budgetFrames;
-            uint32_t passthrough = 0;
-            for (const ClusterInput& input : in_view.inputs)
-            {
-                passthrough += input.clusterable ? 0u : 1u;
-            }
-            std::vector<bool> hasSteadyMember(in_view.clusters.size(), false);
-            bool allSteady = true;
-            for (const ClusterContribution& contribution : in_view.contributions)
-            {
-                const bool steady = contribution.gainStart == 1.f && contribution.gainEnd == 1.f;
-                allSteady = allSteady && steady;
-                if (steady)
-                {
-                    hasSteadyMember[contribution.cluster] = true;
-                }
-            }
-            const uint32_t steadyClusters =
-                static_cast<uint32_t>(std::count(hasSteadyMember.begin(), hasSteadyMember.end(), true));
-            const bool feasible = passthrough < in_params.maxOutputs;
-            EXPECT(io_context, !in_view.overBudget || !feasible, "%s frame %d: over budget although %u passthrough < %u", name,
-                   in_frame, passthrough, in_params.maxOutputs);
-            if (in_view.overBudget)
-            {
-                return;
-            }
-            EXPECT(io_context, steadyClusters + passthrough <= in_params.maxOutputs,
-                   "%s frame %d: %u settled clusters + %u passthrough > %u", name, in_frame, steadyClusters, passthrough,
-                   in_params.maxOutputs);
-            if (allSteady)
-            {
-                EXPECT(io_context, in_view.clusters.size() + passthrough <= in_params.maxOutputs,
-                       "%s frame %d: %zu clusters + %u passthrough > %u without fades", name, in_frame, in_view.clusters.size(),
-                       passthrough, in_params.maxOutputs);
-            }
-        });
-        EXPECT(io_context, budgetFrames > 0, "%s: no frame ran with a budget", name);
-    }
-}
-
-void TestBudgetOverflowFlagged(TestContext& io_context)
-{
-    ClusterParams params;
-    params.nearFieldRadius = 5.f;
-    params.maxOutputs = 3;
-    {
-        TestEngine engine(64, &io_context, "overflow");
-        std::vector<ClusterInput> inputs;
-        for (uint64_t key = 1; key <= 6; ++key)
-        {
-            inputs.push_back(MakeInput(key, static_cast<double>(key) * 0.5, 1.0));
-        }
-        for (int frame = 0; frame < 30; ++frame)
-        {
-            const FrameView& view = engine.Step(inputs, params);
-            EXPECT(io_context, view.overBudget, "frame %d: six excluded inputs with maxOutputs 3 not flagged", frame);
-            EXPECT(io_context, view.clusters.size() == 6, "frame %d: six excluded inputs gave %zu clusters", frame,
-                   view.clusters.size());
-            for (const ClusterInfo& cluster : view.clusters)
-            {
-                EXPECT(io_context, cluster.memberCount == 1, "frame %d: excluded cluster %u has %u members", frame, cluster.id,
-                       cluster.memberCount);
-            }
-        }
-    }
-    {
-        ClusterParams groups;
-        groups.maxOutputs = 2;
-        TestEngine engine(64, &io_context, "overflow");
-        std::vector<ClusterInput> inputs;
-        for (uint32_t group = 0; group < 3; ++group)
-        {
-            inputs.push_back(MakeInput(10 + group * 2, 0.0, 10.0, 0.1f, group));
-            inputs.push_back(MakeInput(11 + group * 2, 30.0, 10.0, 0.1f, group));
-        }
-        for (int frame = 0; frame < 30; ++frame)
-        {
-            const FrameView& view = engine.Step(inputs, groups);
-            EXPECT(io_context, view.overBudget, "frame %d: three groups with maxOutputs 2 not flagged", frame);
-            EXPECT(io_context, frame < 5 || view.clusters.size() == 3, "frame %d: three groups gave %zu clusters", frame,
-                   view.clusters.size());
-        }
-    }
-    {
-        ClusterParams passthrough;
-        passthrough.maxOutputs = 2;
-        TestEngine engine(64, &io_context, "overflow");
-        std::vector<ClusterInput> inputs;
-        for (uint64_t key = 1; key <= 4; ++key)
-        {
-            inputs.push_back(MakeInput(key, key * 20.0, 10.0, 0.1f, 0, 50, false));
-        }
-        inputs.push_back(MakeInput(20, 0.0, 10.0));
-        inputs.push_back(MakeInput(21, 90.0, 10.0));
-        for (int frame = 0; frame < 30; ++frame)
-        {
-            const FrameView& view = engine.Step(inputs, passthrough);
-            EXPECT(io_context, view.overBudget, "frame %d: four passthrough inputs with maxOutputs 2 not flagged", frame);
-            EXPECT(io_context, view.clusters.size() == 1, "frame %d: clusterable inputs did not share one cluster", frame);
-        }
     }
 }
 
@@ -950,21 +808,13 @@ void TestExcludedInputsAlone(TestContext& io_context)
     ClusterParams params;
     params.excludePriorityAbove = 80;
     TestEngine engine(64, &io_context, "priority-exclude");
-    std::vector<ClusterInput> inputs = {MakeInput(1, 0.0, 10.0), MakeInput(2, 0.3, 10.0, 0.1f, 0, 95),
-                                        MakeInput(3, -0.3, 10.0), MakeInput(4, 0.1, 10.0, 0.1f, 0, 81)};
+    std::vector<ClusterInput> inputs = {MakeInput(1, 0.0, 10.0), MakeInput(2, 0.3, 10.0, 0, 95), MakeInput(3, -0.3, 10.0),
+                                        MakeInput(4, 0.1, 10.0, 0, 81)};
     for (int frame = 0; frame < 40; ++frame)
     {
         const FrameView& view = engine.Step(inputs, params);
         EXPECT(io_context, IsAlone(view, 1) && IsAlone(view, 3), "frame %d: high priority inputs share a cluster", frame);
         EXPECT(io_context, view.clusters.size() == 3, "frame %d: expected 3 clusters, got %zu", frame, view.clusters.size());
-    }
-
-    params.maxOutputs = 2;
-    for (int frame = 0; frame < 40; ++frame)
-    {
-        const FrameView& view = engine.Step(inputs, params);
-        EXPECT(io_context, IsAlone(view, 1) && IsAlone(view, 3), "frame %d: high priority inputs share under a budget", frame);
-        EXPECT(io_context, view.overBudget, "frame %d: two excluded inputs plus one cluster with maxOutputs 2 not flagged", frame);
     }
 }
 
@@ -985,16 +835,14 @@ void TestGroupsNeverShare(TestContext& io_context)
 
     ClusterParams params;
     params.joinAngle = 180.f;
-    params.maxOutputs = 1;
     TestEngine engine(64, &io_context, "groups-wide");
-    std::vector<ClusterInput> inputs = {MakeInput(1, 0.0, 10.0, 0.1f, 1), MakeInput(2, 0.0, 10.0, 0.1f, 2),
-                                        MakeInput(3, 1.0, 10.0, 0.1f, 1), MakeInput(4, 1.0, 10.0, 0.1f, 2)};
+    std::vector<ClusterInput> inputs = {MakeInput(1, 0.0, 10.0, 1), MakeInput(2, 0.0, 10.0, 2), MakeInput(3, 1.0, 10.0, 1),
+                                        MakeInput(4, 1.0, 10.0, 2)};
     for (int frame = 0; frame < 20; ++frame)
     {
         const FrameView& view = engine.Step(inputs, params);
         EXPECT(io_context, view.clusters.size() == 2, "frame %d: two groups with joinAngle 180 gave %zu clusters", frame,
                view.clusters.size());
-        EXPECT(io_context, view.overBudget, "frame %d: two groups with maxOutputs 1 not flagged", frame);
     }
 }
 
@@ -1202,21 +1050,11 @@ void TestDegenerateInputs(TestContext& io_context)
     {
         ClusterParams wide = params;
         wide.joinAngle = 180.f;
-        wide.maxOutputs = 1;
-        TestEngine engine;
-        InvariantChecker checker;
         const std::vector<ClusterInput> inputs = {MakeRawInput(1, 0.f, 0.f, 10.f), MakeRawInput(2, 0.f, 0.f, -10.f)};
+        TestEngine engine(64, &io_context, "opposite");
         for (int frame = 0; frame < 10; ++frame)
         {
             const FrameView& view = engine.Step(inputs, wide);
-            checker.Check(io_context, "opposite-budget", frame, view, wide);
-            EXPECT(io_context, view.clusters.size() == 1, "opposite inputs with maxOutputs 1 gave %zu clusters", view.clusters.size());
-        }
-        wide.maxOutputs = 0;
-        TestEngine unlimited;
-        for (int frame = 0; frame < 10; ++frame)
-        {
-            const FrameView& view = unlimited.Step(inputs, wide);
             EXPECT(io_context, view.clusters.size() == 2, "opposite inputs with joinAngle 180 gave %zu clusters",
                    view.clusters.size());
         }
@@ -1224,12 +1062,12 @@ void TestDegenerateInputs(TestContext& io_context)
     {
         const float nan = std::numeric_limits<float>::quiet_NaN();
         const float inf = std::numeric_limits<float>::infinity();
-        std::vector<ClusterInput> inputs = {MakeRawInput(1, nan, 0.f, 1.f),       MakeRawInput(2, inf, 0.f, 0.f),
-                                            MakeRawInput(3, 0.f, -inf, 0.f),      MakeRawInput(4, 0.f, 0.f, 10.f),
-                                            MakeRawInput(5, 0.1f, 0.f, 10.f),     MakeRawInput(6, 0.f, 0.f, 0.f),
-                                            MakeRawInput(0, 1e30f, 0.f, 0.f),     MakeRawInput(~0ull, FLT_MAX, FLT_MAX, FLT_MAX),
-                                            MakeRawInput(7, -FLT_MAX, 0.f, 1.f, nan), MakeRawInput(8, 1e-30f, 0.f, 0.f, -1.f),
-                                            MakeRawInput(9, 0.f, 1.f, 0.f, inf),   MakeRawInput(10, 0.f, 1.f, 1e-3f, 1e30f)};
+        std::vector<ClusterInput> inputs = {MakeRawInput(1, nan, 0.f, 1.f),      MakeRawInput(2, inf, 0.f, 0.f),
+                                            MakeRawInput(3, 0.f, -inf, 0.f),     MakeRawInput(4, 0.f, 0.f, 10.f),
+                                            MakeRawInput(5, 0.1f, 0.f, 10.f),    MakeRawInput(6, 0.f, 0.f, 0.f),
+                                            MakeRawInput(0, 1e30f, 0.f, 0.f),    MakeRawInput(~0ull, FLT_MAX, FLT_MAX, FLT_MAX),
+                                            MakeRawInput(7, -FLT_MAX, 0.f, 1.f), MakeRawInput(8, 1e-30f, 0.f, 0.f),
+                                            MakeRawInput(9, 0.f, 1.f, 0.f),      MakeRawInput(10, 0.f, 1.f, 1e-3f)};
         TestEngine engine;
         InvariantChecker checker;
         for (int frame = 0; frame < 20; ++frame)
@@ -1268,7 +1106,6 @@ void TestDegenerateInputs(TestContext& io_context)
         broken.leaveRatio = std::numeric_limits<float>::quiet_NaN();
         broken.distanceWeight = std::numeric_limits<float>::infinity();
         broken.nearFieldRadius = std::numeric_limits<float>::quiet_NaN();
-        broken.loudnessSmoothing = 5.f;
         Scenario scenario = LoadScenario("cloud");
         scenario.params = broken;
         InvariantChecker checker;
@@ -1385,8 +1222,9 @@ void TestMergeAfterDwell(TestContext& io_context)
     ClusterParams wide = narrow;
     wide.joinAngle = 6.f;
     TestEngine engine(64, &io_context, "merge");
-    const std::vector<ClusterInput> inputs = {MakeInput(1, 0.0, 10.0, 0.5f), MakeInput(2, 0.2, 10.0, 0.5f),
-                                              MakeInput(3, 4.5, 10.0, 0.05f), MakeInput(4, 4.7, 10.0, 0.05f)};
+    // Each input counts once, so key 5 makes the cluster at 0 deg the heavier one.
+    const std::vector<ClusterInput> inputs = {MakeInput(1, 0.0, 10.0), MakeInput(2, 0.2, 10.0), MakeInput(3, 4.5, 10.0),
+                                              MakeInput(4, 4.7, 10.0), MakeInput(5, 0.1, 10.0)};
     for (int frame = 0; frame < 10; ++frame)
     {
         const FrameView& view = engine.Step(inputs, narrow);
@@ -1420,9 +1258,11 @@ void TestMergeWaitsForFadingMembers(TestContext& io_context)
     params.dwellFrames = 2;
     params.crossfadeFrames = 10;
     TestEngine engine(64, &io_context, "merge-fading");
-    std::vector<ClusterInput> inputs = {MakeInput(1, 0.0, 10.0, 0.5f), MakeInput(2, 0.2, 10.0, 0.5f),
-                                        MakeInput(3, 8.0, 10.0, 0.05f), MakeInput(4, 8.2, 10.0, 0.05f),
-                                        MakeInput(5, 0.1, 10.0, 0.01f)};
+    // Each input counts once, so keys 6 and 7 keep the cluster at 0 deg the heavier one, and near enough to 0 deg that
+    // key 5 leaves it when it moves to 8.1 deg.
+    std::vector<ClusterInput> inputs = {MakeInput(1, 0.0, 10.0), MakeInput(2, 0.2, 10.0), MakeInput(3, 8.0, 10.0),
+                                        MakeInput(4, 8.2, 10.0), MakeInput(5, 0.1, 10.0), MakeInput(6, -0.2, 10.0),
+                                        MakeInput(7, 0.4, 10.0)};
     for (int frame = 0; frame < 10; ++frame)
     {
         engine.Step(inputs, params);
@@ -1433,7 +1273,7 @@ void TestMergeWaitsForFadingMembers(TestContext& io_context)
     EXPECT(io_context, heavyId != lightId && HomeIdOf(settled, 5) == heavyId,
            "setup did not give two clusters with key 5 in the heavy one");
 
-    inputs[4] = MakeInput(5, 8.1, 10.0, 0.01f);
+    inputs[4] = MakeInput(5, 8.1, 10.0);
     bool moving = false;
     for (int frame = 0; frame < 10 && !moving; ++frame)
     {
@@ -1475,8 +1315,7 @@ void TestGroupChangeCrossfades(TestContext& io_context)
 {
     const ClusterParams params;
     TestEngine engine(64, &io_context, "group-change");
-    std::vector<ClusterInput> inputs = {MakeInput(1, 0.0, 10.0, 0.1f, 1), MakeInput(2, 0.5, 10.0, 0.1f, 1),
-                                        MakeInput(3, -0.5, 10.0, 0.1f, 1)};
+    std::vector<ClusterInput> inputs = {MakeInput(1, 0.0, 10.0, 1), MakeInput(2, 0.5, 10.0, 1), MakeInput(3, -0.5, 10.0, 1)};
     for (int frame = 0; frame < 10; ++frame)
     {
         engine.Step(inputs, params);
@@ -1533,13 +1372,14 @@ void TestGroupChangeCrossfades(TestContext& io_context)
     slow.dwellFrames = 2;
     slow.crossfadeFrames = 20;
     TestEngine fading(64, &io_context, "group-change-mid-fade");
-    inputs = {MakeInput(1, 0.0, 10.0, 0.5f), MakeInput(2, 0.5, 10.0, 0.5f), MakeInput(3, -0.5, 10.0, 0.1f),
-              MakeInput(10, 30.0, 10.0, 0.5f), MakeInput(20, 60.0, 10.0, 0.5f)};
+    // Each input counts once, so keys 4 to 6 keep the cluster near 0 deg, and key 3 leaves it when it moves to 29 deg.
+    inputs = {MakeInput(1, 0.0, 10.0), MakeInput(2, 0.5, 10.0), MakeInput(3, -0.5, 10.0), MakeInput(10, 30.0, 10.0),
+              MakeInput(20, 60.0, 10.0), MakeInput(4, 0.25, 10.0), MakeInput(5, -0.25, 10.0), MakeInput(6, 0.1, 10.0)};
     for (int frame = 0; frame < 10; ++frame)
     {
         fading.Step(inputs, slow);
     }
-    inputs[2] = MakeInput(3, 29.0, 10.0, 0.1f);
+    inputs[2] = MakeInput(3, 29.0, 10.0);
     bool fadeStarted = false;
     for (int frame = 0; frame < 5; ++frame)
     {
@@ -1568,30 +1408,12 @@ void TestCentredInputsShare(TestContext& io_context)
             inputs.push_back(MakeRawInput(key, 0.f, 0.f, offset));
         }
         ClusterParams params;
-        TestEngine unlimited(64, &io_context, "centred");
+        TestEngine engine(64, &io_context, "centred");
         for (int frame = 0; frame < 30; ++frame)
         {
-            const FrameView& view = unlimited.Step(inputs, params);
+            const FrameView& view = engine.Step(inputs, params);
             EXPECT(io_context, view.clusters.size() == 1, "offset %g frame %d: 40 inputs at the listener gave %zu clusters",
                    offset, frame, view.clusters.size());
-        }
-        params.maxOutputs = 8;
-        TestEngine budget(64, &io_context, "centred-budget");
-        for (int frame = 0; frame < 30; ++frame)
-        {
-            const FrameView& view = budget.Step(inputs, params);
-            EXPECT(io_context, !view.overBudget && view.clusters.size() <= 8,
-                   "offset %g frame %d: 40 inputs at the listener with maxOutputs 8 gave %zu clusters, over budget %d", offset,
-                   frame, view.clusters.size(), view.overBudget ? 1 : 0);
-        }
-        params.joinAngle = 0.f;
-        TestEngine noJoin(64, &io_context, "centred-join0");
-        for (int frame = 0; frame < 30; ++frame)
-        {
-            const FrameView& view = noJoin.Step(inputs, params);
-            EXPECT(io_context, !view.overBudget && view.clusters.size() <= 8,
-                   "offset %g frame %d: 40 inputs at the listener with joinAngle 0 and maxOutputs 8 gave %zu clusters", offset,
-                   frame, view.clusters.size());
         }
         ClusterParams nearField;
         nearField.nearFieldRadius = 1.f;
@@ -1626,125 +1448,6 @@ void TestCentredInputsShare(TestContext& io_context)
            "input that moved away from the listener did not join the inputs with a direction");
 }
 
-void TestBudgetFarInputGetsOwnCluster(TestContext& io_context)
-{
-    ClusterParams params;
-    params.joinAngle = 5.f;
-    params.maxOutputs = 3;
-    TestEngine engine(64, &io_context, "budget-far");
-    std::vector<ClusterInput> inputs = {MakeInput(1, 0.0, 10.0), MakeInput(2, 6.0, 10.0), MakeInput(3, 12.0, 10.0)};
-    for (int frame = 0; frame < 30; ++frame)
-    {
-        engine.Step(inputs, params);
-    }
-    EXPECT(io_context, engine.Step(inputs, params).clusters.size() == 3, "setup did not give three clusters");
-    inputs.push_back(MakeInput(4, 180.0, 10.0));
-    double worst = 0.0;
-    for (int frame = 0; frame < 600; ++frame)
-    {
-        const FrameView& view = engine.Step(inputs, params);
-        EXPECT(io_context, !view.overBudget, "frame %d: flagged over budget although two clusters can merge", frame);
-        const std::vector<Membership> far = FindMemberships(view, 4);
-        EXPECT(io_context, far.size() == 1 && view.clusters[static_cast<size_t>(far[0].cluster)].memberCount == 1,
-               "frame %d: input at 180 deg does not have a cluster of its own", frame);
-        EXPECT(io_context, HomeIdOf(view, 1) == HomeIdOf(view, 2) && HomeIdOf(view, 3) != HomeIdOf(view, 1),
-               "frame %d: the clusters at 0 and 6 deg did not merge", frame);
-        EXPECT(io_context, frame < static_cast<int>(params.crossfadeFrames) || view.clusters.size() == 3,
-               "frame %d: %zu clusters with maxOutputs 3", frame, view.clusters.size());
-        const std::vector<int> home = FindHomeClusters(view);
-        for (size_t index = 0; index < view.inputs.size(); ++index)
-        {
-            if (home[index] >= 0)
-            {
-                worst = std::max(worst, AngleBetween(view.inputs[index].position,
-                                                     view.clusters[static_cast<size_t>(home[index])].position));
-            }
-        }
-    }
-    EXPECT(io_context, worst <= 12.05, "largest angle between an input and its cluster %.3f deg, above 12 deg", worst);
-}
-
-void TestOverBudgetOnlyWhenUnmet(TestContext& io_context)
-{
-    ClusterParams params;
-    params.maxOutputs = 2;
-    TestEngine engine(64, &io_context, "budget-flag");
-    std::vector<ClusterInput> inputs = {MakeInput(1, 0.0, 10.0), MakeInput(2, 90.0, 10.0)};
-    for (int frame = 0; frame < 20; ++frame)
-    {
-        engine.Step(inputs, params);
-    }
-    inputs.push_back(MakeInput(3, 45.0, 10.0, 0.1f, 7));
-    for (int frame = 0; frame < 10; ++frame)
-    {
-        const FrameView& view = engine.Step(inputs, params);
-        EXPECT(io_context, !view.overBudget, "frame %d: flagged over budget although the group 0 clusters can merge", frame);
-        EXPECT(io_context, frame < static_cast<int>(params.crossfadeFrames) || view.clusters.size() == 2,
-               "frame %d: %zu clusters with maxOutputs 2", frame, view.clusters.size());
-    }
-}
-
-void TestLoudnessWeighting(TestContext& io_context)
-{
-    const double loudAngle = -2.0;
-    const double quietAngle = 2.0;
-    auto expectedAngle = [&](double in_loudWeight, double in_quietWeight) {
-        const double loud = loudAngle * kPi / 180.0;
-        const double quiet = quietAngle * kPi / 180.0;
-        const double x = in_loudWeight * std::sin(loud) + in_quietWeight * std::sin(quiet);
-        const double z = in_loudWeight * std::cos(loud) + in_quietWeight * std::cos(quiet);
-        return std::atan2(x, z) * kDegreesPerRadian;
-    };
-    auto clusterAngle = [](const FrameView& in_view) {
-        const ClusterVec3& position = in_view.clusters[0].position;
-        return std::atan2(static_cast<double>(position.x), static_cast<double>(position.z)) * kDegreesPerRadian;
-    };
-
-    ClusterParams params;
-    std::vector<ClusterInput> inputs = {MakeInput(1, loudAngle, 10.0, 1.0f), MakeInput(2, quietAngle, 10.0, 0.001f)};
-    {
-        TestEngine engine(64, &io_context, "loudness");
-        const FrameView& view = engine.Step(inputs, params);
-        EXPECT(io_context, view.clusters.size() == 1, "two inputs 4 deg apart gave %zu clusters", view.clusters.size());
-        const double expected = expectedAngle(1.0 + 1e-6, 0.001 + 1e-6);
-        EXPECT(io_context, std::fabs(clusterAngle(view) - expected) < 0.01, "weighted angle %f, expected %f",
-               clusterAngle(view), expected);
-        EXPECT(io_context, view.clusters[0].representative == 0, "representative is not the loudest input");
-    }
-    {
-        params.loudnessWeighting = false;
-        TestEngine engine(64, &io_context, "loudness");
-        const FrameView& view = engine.Step(inputs, params);
-        EXPECT(io_context, std::fabs(clusterAngle(view)) < 0.01, "unweighted angle %f, expected 0", clusterAngle(view));
-    }
-    {
-        params.loudnessWeighting = true;
-        params.loudnessSmoothing = 0.9f;
-        TestEngine engine(64, &io_context, "loudness");
-        for (int frame = 0; frame < 5; ++frame)
-        {
-            engine.Step(inputs, params);
-        }
-        inputs[1].loudness = 1.0f;
-        const FrameView& view = engine.Step(inputs, params);
-        const double smoothed = 0.9 * 0.001 + 0.1 * 1.0;
-        const double expected = expectedAngle(1.0 + 1e-6, smoothed + 1e-6);
-        EXPECT(io_context, std::fabs(clusterAngle(view) - expected) < 0.01, "smoothed angle %f, expected %f", clusterAngle(view),
-               expected);
-
-        TestEngine fresh(64, &io_context, "loudness-fresh");
-        const std::vector<ClusterInput> single = {MakeInput(1, loudAngle, 10.0, 1.0f)};
-        for (int frame = 0; frame < 5; ++frame)
-        {
-            fresh.Step(single, params);
-        }
-        const std::vector<ClusterInput> loudPair = {MakeInput(1, loudAngle, 10.0, 1.0f), MakeInput(2, quietAngle, 10.0, 1.0f)};
-        const FrameView& first = fresh.Step(loudPair, params);
-        EXPECT(io_context, first.clusters.size() == 1 && std::fabs(clusterAngle(first)) < 0.01,
-               "first frame of a new input did not use its raw loudness (angle %f)", clusterAngle(first));
-    }
-}
-
 /** @brief Test with the name used to select it. */
 struct TestCase
 {
@@ -1760,10 +1463,6 @@ const TestCase kTests[] = {
     {"jitter_makes_no_moves", TestJitterMakesNoMoves},
     {"joins_within_join_angle", TestJoinsWithinJoinAngle},
     {"leave_within_dwell_and_fade", TestLeaveBound},
-    {"budget_respected", TestBudgetRespected},
-    {"budget_overflow_flagged", TestBudgetOverflowFlagged},
-    {"over_budget_only_when_unmet", TestOverBudgetOnlyWhenUnmet},
-    {"budget_far_input_alone", TestBudgetFarInputGetsOwnCluster},
     {"excluded_inputs_alone", TestExcludedInputsAlone},
     {"centred_inputs_share", TestCentredInputsShare},
     {"groups_never_share", TestGroupsNeverShare},
@@ -1776,7 +1475,6 @@ const TestCase kTests[] = {
     {"merge_after_dwell", TestMergeAfterDwell},
     {"merge_waits_for_fading_members", TestMergeWaitsForFadingMembers},
     {"group_change_crossfades", TestGroupChangeCrossfades},
-    {"loudness_weighting", TestLoudnessWeighting},
 };
 }
 
