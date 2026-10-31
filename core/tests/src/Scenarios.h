@@ -53,7 +53,6 @@ struct SourceSpec
     uint32_t group = 0;             ///< Input group.
     bool clusterable = true;        ///< False for passthrough inputs.
     uint32_t priority = 50;         ///< Input priority.
-    float loudness = 0.1f;          ///< RMS level.
     int startFrame = 0;             ///< First frame in which the source plays.
     int endFrame = INT_MAX;         ///< Frame in which the source no longer plays.
     Motion motion = Motion::Static; ///< Motion model.

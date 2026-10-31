@@ -21,15 +21,12 @@
  */
 
 #include "FrameAnalysis.h"
-#include "MathConstants.h"
 #include "Modes.h"
 #include "Scenarios.h"
 
 #include <algorithm>
 #include <chrono>
-#include <cmath>
 #include <cstdio>
-#include <random>
 #include <string>
 #include <vector>
 
@@ -39,7 +36,6 @@ namespace
 struct BenchConfig
 {
     const char* name;     ///< Label printed in the table.
-    uint32_t maxOutputs;  ///< Value of maxOutputs.
     float distanceWeight; ///< Value of distanceWeight.
 };
 
@@ -55,38 +51,11 @@ struct BenchResult
     bool failed = false;       ///< True if an update failed.
 };
 
-/** @brief Parameter variant of the budget drop benchmark. */
-struct DropConfig
-{
-    const char* name; ///< Label printed in the table.
-    float joinAngle;  ///< Value of joinAngle.
-};
-
-/** @brief Measurements of the budget drop benchmark for one input count. */
-struct DropResult
-{
-    double meanClusters = 0.0; ///< Mean number of clusters before the drop.
-    double meanMicros = 0.0;   ///< Mean time of the update that lowers maxOutputs.
-    double maxMicros = 0.0;    ///< Largest time of the update that lowers maxOutputs.
-    bool overBudget = false;   ///< True if any run could not reach the new maxOutputs.
-    bool failed = false;       ///< True if an update failed.
-};
-
-/** @brief Number of frames that settle the clusters before the budget drop. */
-constexpr int kDropSettleFrames = 30;
-
-/** @brief Number of runs with different inputs per budget drop measurement. */
-constexpr uint32_t kDropRuns = 5;
-
-/** @brief Value of maxOutputs after the budget drop. */
-constexpr uint32_t kDropMaxOutputs = 16;
-
 /** @brief Runs the benchmark scenario for one input count and parameter variant. */
 BenchResult RunOne(uint32_t in_inputs, const BenchConfig& in_config, uint32_t in_seed, int in_warmup, int in_frames)
 {
     Scenario scenario;
     BuildBenchScenario(in_inputs, in_seed, in_warmup + in_frames, scenario);
-    scenario.params.maxOutputs = in_config.maxOutputs;
     scenario.params.distanceWeight = in_config.distanceWeight;
 
     CountingAllocator allocator;
@@ -137,66 +106,6 @@ BenchResult RunOne(uint32_t in_inputs, const BenchConfig& in_config, uint32_t in
     result.meanClusters = clusterSum / static_cast<double>(times.size());
     return result;
 }
-
-/** @brief Returns inputs in uniformly random directions and distances from 10 to 510. */
-std::vector<ClusterInput> MakeRandomInputs(uint32_t in_count, std::mt19937& io_random)
-{
-    std::uniform_real_distribution<double> unit(0.0, 1.0);
-    std::vector<ClusterInput> inputs;
-    for (uint32_t index = 0; index < in_count; ++index)
-    {
-        const double z = unit(io_random) * 2.0 - 1.0;
-        const double azimuth = unit(io_random) * 2.0 * kPi;
-        const double planar = std::sqrt(std::max(0.0, 1.0 - z * z));
-        const double range = 10.0 + unit(io_random) * 500.0;
-        ClusterInput input;
-        input.key = index + 1u;
-        input.position = {static_cast<float>(planar * std::cos(azimuth) * range),
-                          static_cast<float>(planar * std::sin(azimuth) * range), static_cast<float>(z * range)};
-        input.loudness = static_cast<float>(0.01 + unit(io_random));
-        input.priority = 50;
-        input.group = 0;
-        input.clusterable = true;
-        inputs.push_back(input);
-    }
-    return inputs;
-}
-
-/** @brief Times the update that lowers maxOutputs from 0 to kDropMaxOutputs after the clusters have settled. */
-DropResult RunDrop(uint32_t in_inputs, const DropConfig& in_config, uint32_t in_seed)
-{
-    DropResult result;
-    double clusterSum = 0.0;
-    double timeSum = 0.0;
-    for (uint32_t run = 0; run < kDropRuns; ++run)
-    {
-        std::mt19937 random(in_seed + run * 7919u);
-        const std::vector<ClusterInput> inputs = MakeRandomInputs(in_inputs, random);
-        CountingAllocator allocator;
-        ClusterEngine engine;
-        engine.Init(&allocator, in_inputs);
-        ClusterParams params;
-        params.joinAngle = in_config.joinAngle;
-        for (int frame = 0; frame < kDropSettleFrames; ++frame)
-        {
-            result.failed = !engine.Update(inputs.data(), in_inputs, params) || result.failed;
-        }
-        clusterSum += engine.GetClusterCount();
-        params.maxOutputs = kDropMaxOutputs;
-        const auto start = std::chrono::steady_clock::now();
-        const bool updated = engine.Update(inputs.data(), in_inputs, params);
-        const auto stop = std::chrono::steady_clock::now();
-        const double micros = std::chrono::duration<double, std::micro>(stop - start).count();
-        result.failed = !updated || result.failed;
-        result.overBudget = engine.IsOverBudget() || result.overBudget;
-        timeSum += micros;
-        result.maxMicros = std::max(result.maxMicros, micros);
-        engine.Term();
-    }
-    result.meanClusters = clusterSum / kDropRuns;
-    result.meanMicros = timeSum / kDropRuns;
-    return result;
-}
 }
 
 int RunBench(const std::vector<std::string>& in_args)
@@ -229,10 +138,8 @@ int RunBench(const std::vector<std::string>& in_args)
     }
 
     const BenchConfig configs[] = {
-        {"default", 0, 0.f},
-        {"distance0.5", 0, 0.5f},
-        {"budget64", 64, 0.f},
-        {"budget64+distance0.5", 64, 0.5f},
+        {"default", 0.f},
+        {"distance0.5", 0.5f},
     };
     const uint32_t sizes[] = {64, 128, 256, 512, 1024};
 
@@ -259,29 +166,5 @@ int RunBench(const std::vector<std::string>& in_args)
         }
     }
 
-    const DropConfig dropConfigs[] = {
-        {"join5", 5.f},
-        {"join2", 2.f},
-    };
-    const uint32_t dropSizes[] = {512, 1024};
-    std::printf("\nbudget drop: time of the Update that lowers maxOutputs from 0 to %u, after %d frames with uniformly random "
-                "inputs, over %u runs\n",
-                kDropMaxOutputs, kDropSettleFrames, kDropRuns);
-    std::printf("%-20s %6s %10s %10s %10s\n", "config", "inputs", "clusters", "mean_us", "max_us");
-    for (const DropConfig& config : dropConfigs)
-    {
-        for (uint32_t size : dropSizes)
-        {
-            const DropResult result = RunDrop(size, config, seed);
-            if (result.failed || result.overBudget)
-            {
-                std::printf("%-20s %6u %s\n", config.name, size, result.failed ? "Update failed" : "maxOutputs not reached");
-                failed = true;
-                continue;
-            }
-            std::printf("%-20s %6u %10.1f %10.1f %10.1f\n", config.name, size, result.meanClusters, result.meanMicros,
-                        result.maxMicros);
-        }
-    }
     return failed ? 1 : 0;
 }

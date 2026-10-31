@@ -208,7 +208,6 @@ SourceSpec& AddMember(Scenario& io_scenario, KeySource& io_keys, std::mt19937& i
     source.key = io_keys.Next();
     source.group = in_group;
     source.priority = static_cast<uint32_t>(UniformInt(io_random, 10, 90));
-    source.loudness = static_cast<float>(Uniform(io_random, 0.02, 0.5));
     const Vec3 direction = OffsetDirection(in_centre.direction, in_spreadDegrees, io_random);
     const double range = in_centre.range * Uniform(io_random, 1.0 - in_rangeJitter, 1.0 + in_rangeJitter);
     source.origin = Scale(direction, range);
@@ -232,7 +231,6 @@ void AddOneShots(Scenario& io_scenario, KeySource& io_keys, std::mt19937& io_ran
             SourceSpec& source = AddMember(io_scenario, io_keys, io_random, centre, in_spreadDegrees, 0.3, 0);
             source.startFrame = frame;
             source.endFrame = frame + SecondsToFrames(io_scenario, Uniform(io_random, 0.2, 2.0));
-            source.loudness = static_cast<float>(Uniform(io_random, 0.01, 0.8));
             source.priority = static_cast<uint32_t>(UniformInt(io_random, 0, 100));
             source.clusterable = Uniform(io_random, 0.0, 1.0) >= in_passthroughShare;
         }
@@ -333,13 +331,11 @@ void BuildPassBy(Scenario& io_scenario, std::mt19937& io_random, KeySource& io_k
     centre.range = 100.0;
     for (int member = 0; member < 6; ++member)
     {
-        SourceSpec& source = AddMember(io_scenario, io_keys, io_random, centre, 1.0, 0.05, 0);
-        source.loudness = 0.2f;
+        AddMember(io_scenario, io_keys, io_random, centre, 1.0, 0.05, 0);
     }
 
     SourceSpec first;
     first.key = io_keys.Next();
-    first.loudness = 0.3f;
     first.motion = Motion::Linear;
     first.origin = {-400.0, 3.0, 100.0};
     first.velocity = {100.0, 0.0, 0.0};
@@ -347,7 +343,6 @@ void BuildPassBy(Scenario& io_scenario, std::mt19937& io_random, KeySource& io_k
 
     SourceSpec second;
     second.key = io_keys.Next();
-    second.loudness = 0.1f;
     second.motion = Motion::Linear;
     second.origin = {300.0, -2.0, 60.0};
     second.velocity = {-80.0, 0.0, 0.0};
@@ -356,7 +351,7 @@ void BuildPassBy(Scenario& io_scenario, std::mt19937& io_random, KeySource& io_k
 
 void BuildSqueeze(Scenario& io_scenario, std::mt19937& io_random, KeySource& io_keys)
 {
-    io_scenario.description = "many groups with maxOutputs lowered and raised while running";
+    io_scenario.description = "24 static groups packed down to 12 degrees apart, and four passthrough inputs";
     io_scenario.frames = 600;
     for (const Centre& centre : MakeStaticCentres(io_random, 24, 12.0, 10.0, 1000.0))
     {
@@ -373,16 +368,6 @@ void BuildSqueeze(Scenario& io_scenario, std::mt19937& io_random, KeySource& io_
         source.origin = Scale(RandomDirection(io_random), 50.0);
         io_scenario.sources.push_back(source);
     }
-    const uint32_t budgets[] = {12, 20, 8};
-    const int frames[] = {100, 300, 450};
-    for (int index = 0; index < 3; ++index)
-    {
-        ParamChange change;
-        change.frame = frames[index];
-        change.params = io_scenario.params;
-        change.params.maxOutputs = budgets[index];
-        io_scenario.changes.push_back(change);
-    }
 }
 
 void BuildNearField(Scenario& io_scenario, std::mt19937& io_random, KeySource& io_keys)
@@ -396,7 +381,6 @@ void BuildNearField(Scenario& io_scenario, std::mt19937& io_random, KeySource& i
         const bool inside = index < 12;
         SourceSpec source;
         source.key = io_keys.Next();
-        source.loudness = static_cast<float>(Uniform(io_random, 0.05, 0.5));
         const Vec3 direction = RandomDirection(io_random);
         source.origin = Scale(direction, inside ? Uniform(io_random, 1.0, 4.5) : Uniform(io_random, 6.0, 10.0));
         source.motion = Motion::Orbit;
@@ -408,7 +392,6 @@ void BuildNearField(Scenario& io_scenario, std::mt19937& io_random, KeySource& i
     {
         SourceSpec source;
         source.key = io_keys.Next();
-        source.loudness = 0.2f;
         source.motion = Motion::Linear;
         source.origin = {-50.0, 1.0 + index, 2.0};
         source.velocity = {20.0 + 5.0 * index, 0.0, 0.0};
@@ -450,7 +433,6 @@ void BuildCloud(Scenario& io_scenario, std::mt19937& io_random, KeySource& io_ke
     {
         SourceSpec source;
         source.key = io_keys.Next();
-        source.loudness = static_cast<float>(Uniform(io_random, 0.01, 0.5));
         source.priority = static_cast<uint32_t>(UniformInt(io_random, 0, 100));
         const Vec3 direction = OffsetDirection(Vec3{0.0, 0.0, 1.0}, 30.0, io_random);
         source.origin = Scale(direction, LogUniform(io_random, 10.0, 1000.0));
@@ -524,7 +506,6 @@ void BuildBattle(Scenario& io_scenario, std::mt19937& io_random, KeySource& io_k
     // Plug-in default settings.
     io_scenario.params.dwellFrames = static_cast<uint32_t>(SecondsToFrames(io_scenario, 0.2));
     io_scenario.params.crossfadeFrames = static_cast<uint32_t>(SecondsToFrames(io_scenario, 0.05));
-    io_scenario.params.loudnessSmoothing = static_cast<float>(std::exp(-io_scenario.frameSeconds / 0.05));
     const double seconds = io_scenario.frames * io_scenario.frameSeconds;
 
     for (int index = 0; index < 14; ++index)
@@ -557,7 +538,6 @@ void BuildBattle(Scenario& io_scenario, std::mt19937& io_random, KeySource& io_k
         for (int engine = 0; engine < engines; ++engine)
         {
             SourceSpec& voice = AddShipVoice(io_scenario, io_keys, ship, RandomOffset(io_random, 0.0, 8.0));
-            voice.loudness = static_cast<float>(Uniform(io_random, 0.05, 0.3));
             voice.priority = static_cast<uint32_t>(UniformInt(io_random, 30, 60));
         }
 
@@ -576,7 +556,6 @@ void BuildBattle(Scenario& io_scenario, std::mt19937& io_random, KeySource& io_k
                     const double start = shot + Uniform(io_random, 0.0, 0.05);
                     voice.startFrame = static_cast<int>(std::lround(start / io_scenario.frameSeconds));
                     voice.endFrame = voice.startFrame + SecondsToFrames(io_scenario, Uniform(io_random, 0.15, 1.2));
-                    voice.loudness = static_cast<float>(Uniform(io_random, 0.05, 0.9));
                     voice.priority = static_cast<uint32_t>(UniformInt(io_random, 20, 90));
                 }
             }
@@ -588,7 +567,6 @@ void BuildBattle(Scenario& io_scenario, std::mt19937& io_random, KeySource& io_k
         SourceSpec bed;
         bed.key = io_keys.Next();
         bed.clusterable = false;
-        bed.loudness = 0.1f;
         bed.origin = Scale(RandomDirection(io_random), 30.0);
         io_scenario.sources.push_back(bed);
     }
@@ -675,9 +653,8 @@ bool BuildScenario(const std::string& in_name, uint32_t in_seed, Scenario& out_s
     }
     else if (in_name == "passthrough")
     {
-        out_scenario.params.maxOutputs = 32;
         BuildOneShots(out_scenario, random, keys, 0.1);
-        out_scenario.description = "one-shots where a tenth of the inputs pass through, with maxOutputs 32";
+        out_scenario.description = "one-shots where a tenth of the inputs pass through";
     }
     else if (in_name == "shuffle")
     {
@@ -742,7 +719,6 @@ void BuildBenchScenario(uint32_t in_inputs, uint32_t in_seed, int in_frames, Sce
             SourceSpec& source = AddMember(out_scenario, keys, random, centre, 3.0, 0.3, 0);
             source.startFrame = frame;
             source.endFrame = frame + SecondsToFrames(out_scenario, Uniform(random, 0.2, 2.0));
-            source.loudness = static_cast<float>(Uniform(random, 0.01, 0.8));
             frame = source.endFrame;
         }
     }
@@ -791,7 +767,6 @@ const std::vector<ClusterInput>& ScenarioPlayer::NextFrame()
         ClusterInput input;
         input.key = source.key;
         input.position = {static_cast<float>(position.x), static_cast<float>(position.y), static_cast<float>(position.z)};
-        input.loudness = source.loudness;
         input.priority = source.priority;
         input.group = source.group;
         input.clusterable = source.clusterable;

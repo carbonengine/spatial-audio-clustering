@@ -54,12 +54,11 @@ struct ClusterParams
     float leaveRatio = 1.5f;             ///< Leave angle as a multiple of the join angle.
     uint32_t dwellFrames = 10;           ///< Frames a change must last before an input leaves its cluster or two clusters merge.
     uint32_t crossfadeFrames = 3;        ///< Frames over which a moving input fades between clusters.
-    uint32_t maxOutputs = 0;             ///< Maximum number of outputs, passthrough inputs included; 0 means no limit.
     float nearFieldRadius = 0.f;         ///< Inputs closer to the listener than this distance are never merged.
     float distanceWeight = 0.f;          ///< At 1, a doubling of distance counts as much as the join angle.
     uint32_t excludePriorityAbove = 100; ///< Inputs with a higher priority are never merged.
-    bool loudnessWeighting = true;       ///< Weights cluster positions by input loudness.
-    float loudnessSmoothing = 0.f;       ///< Per-frame smoothing coefficient for input loudness, from 0 up to but not including 1.
+    float positionSmoothing = 0.f;       ///< Per-frame coefficient, from 0 up to but not including 1, with which an input's pull on its cluster's reported position fades in after it joins and fades out after it leaves; 0 switches smoothing off. It never changes which inputs share a cluster.
+    float maxDistance = 0.f;             ///< Largest distance between an input and a cluster for the input to join it, and between two clusters for them to merge; 0 means no limit.
 };
 
 /** @brief One input object for a cluster engine update. */
@@ -67,7 +66,6 @@ struct ClusterInput
 {
     uint64_t key;         ///< Key that identifies the input across frames.
     ClusterVec3 position; ///< Position relative to the listener.
-    float loudness;       ///< RMS level of the input in this frame.
     uint32_t priority;    ///< Playback priority from 0 to 100.
     uint32_t group;       ///< Only inputs with the same group share a cluster.
     bool clusterable;     ///< False for inputs that always pass through.
@@ -78,11 +76,11 @@ struct ClusterInfo
 {
     uint32_t id;             ///< Cluster ID, reused only after the cluster is gone.
     bool isNew;              ///< True on the first frame the cluster is reported.
-    ClusterVec3 position;    ///< Weighted position of the cluster relative to the listener.
-    float angularRadius;     ///< Largest angle in degrees between a contributing input and the cluster direction.
+    ClusterVec3 position;    ///< Weighted position of the cluster relative to the listener, smoothed when positionSmoothing is above 0.
+    float angularRadius;     ///< Largest angle in degrees between a contributing input and the direction of the reported position.
     uint32_t priority;       ///< Highest priority among the contributing inputs.
     uint32_t memberCount;    ///< Number of inputs that contribute to the cluster in this frame.
-    uint32_t representative; ///< Index in this frame's input array of the representative input: the loudest one when loudness weighting is on, otherwise the first input at full gain.
+    uint32_t representative; ///< Index in this frame's input array of the representative input: the contributing input with the largest gain at the end of the frame, then at its start, and of those the one that joined the cluster first.
 };
 
 /** @brief Gain ramp with which one input is mixed into one cluster for the current frame. */
@@ -134,9 +132,6 @@ public:
     /** @brief Returns a contribution for this frame. */
     const ClusterContribution& GetContribution(uint32_t in_index) const;
 
-    /** @brief Returns true if this frame needed more outputs than maxOutputs allows. */
-    bool IsOverBudget() const;
-
 private:
     /** @brief Parameters of one update, checked and converted for internal use. */
     struct Settings;
@@ -155,9 +150,6 @@ private:
 
     /** @brief Input that needs a cluster in this update, with its key for sorting. */
     struct PendingEntry;
-
-    /** @brief Entry of the heap that orders budget merges by cost. */
-    struct BudgetEntry;
 
     /** @brief Converts the public parameters into internal settings. */
     static void MakeSettings(const ClusterParams& in_params, Settings& out_settings);
@@ -219,7 +211,7 @@ private:
     /** @brief Removes an input from its clusters without a fade. */
     void DetachSlot(uint32_t in_slot);
 
-    /** @brief Reads position, loudness, weight and exclusion state of every input. */
+    /** @brief Reads position and exclusion state of every input and ramps up its pull on the reported position. */
     void UpdateSlots(const ClusterInput* in_pInputs, const Settings& in_settings);
 
     /** @brief Advances every crossfade by one frame and drops finished sources. */
@@ -240,17 +232,11 @@ private:
     /** @brief Merges cluster pairs that stayed close long enough. */
     void MergeNearbyClusters(const Settings& in_settings);
 
-    /** @brief Merges the cheapest cluster pairs until the output count fits maxOutputs. */
-    void EnforceBudget(const Settings& in_settings);
-
     /** @brief Fills the reported clusters and contributions. */
     void BuildReport();
 
     /** @brief Returns true if a home input is far enough from its cluster, or no longer matches it, to start leaving. */
     bool IsOutsideCluster(const Slot& in_slot, const Cluster& in_cluster, const Settings& in_settings) const;
-
-    /** @brief Returns the destination for a home input that leaves its cluster, or an invalid index. */
-    uint32_t FindLeaveDestination(uint32_t in_slot, uint32_t in_from, const Settings& in_settings);
 
     /** @brief Returns the destination for a home input of a dissolving cluster. */
     uint32_t FindFollowDestination(uint32_t in_slot, uint32_t in_from, const Settings& in_settings);
@@ -261,17 +247,23 @@ private:
     /** @brief Follows the merge targets of a dissolving cluster to a live cluster, or returns an invalid index. */
     uint32_t ResolveMergeTarget(uint32_t in_cluster) const;
 
-    /** @brief Returns the nearest joinable cluster closer than a distance, or an invalid index. */
-    uint32_t FindNearestCluster(uint32_t in_slot, uint32_t in_exclude, double in_maxDistance, const Settings& in_settings) const;
+    /** @brief Returns the nearest joinable cluster closer than the join angle and, when maxDistance is above 0, closer than maxDistance in game units, or an invalid index. */
+    uint32_t FindNearestCluster(uint32_t in_slot, uint32_t in_exclude, const Settings& in_settings) const;
+
+    /** @brief Returns true if an input has a usable direction: a finite position away from the listener. */
+    static bool HasDirection(const Slot& in_slot);
+
+    /** @brief Returns true if an input pulls the position of a cluster it contributes to: false for inputs with no usable direction in a cluster with other home inputs. */
+    bool CountsTowardPosition(const Slot& in_slot, const Cluster& in_cluster) const;
+
+    /** @brief Adds an input's pull on the reported position of a cluster it leaves to the cluster's fading ghost sums. */
+    void AddGhost(Cluster& io_cluster, const Slot& in_slot) const;
+
+    /** @brief Returns an upper bound of the distance in game units between the position of two clusters merged into one and its farthest home input. */
+    double PredictMergedMetres(const Cluster& in_first, const Cluster& in_second) const;
 
     /** @brief Returns true if an input of the given group and centred flag may join the cluster. */
     bool IsJoinable(const Cluster& in_cluster, uint32_t in_group, bool in_centred) const;
-
-    /** @brief Returns true if one more cluster fits maxOutputs. */
-    bool CanCreateCluster(const Settings& in_settings) const;
-
-    /** @brief Returns the number of outputs the budget counts. */
-    uint32_t GetOutputDemand() const;
 
     /** @brief Creates an empty cluster with the position, group and centred flag of an input. */
     uint32_t CreateCluster(uint32_t in_slot);
@@ -291,10 +283,10 @@ private:
     /** @brief Merges the lighter of two clusters into the other. */
     void MergePair(uint32_t in_first, uint32_t in_second, const Settings& in_settings);
 
-    /** @brief Adds or removes the full weight of an input to the position of a cluster within this update. */
-    void AddDecisionWeight(Cluster& io_cluster, const Slot& in_slot, double in_sign);
+    /** @brief Adds the full weight of an input to the position of a cluster within this update, or removes the share it added. */
+    void AddDecisionWeight(Cluster& io_cluster, Slot& io_slot, double in_sign);
 
-    /** @brief Sets the largest angle between a home input of a cluster and its current direction. */
+    /** @brief Sets the largest angle and distance between a home input of a cluster and its current position. */
     void RefreshHomeRadius(Cluster& io_cluster) const;
 
     /** @brief Sets direction and range of a cluster from its sums. */
@@ -314,42 +306,6 @@ private:
 
     /** @brief Returns an upper bound of the angular radius of two clusters merged into one. */
     double PredictMergedRadius(const Cluster& in_first, const Cluster& in_second) const;
-
-    /** @brief Returns the budget merge cost of two listed clusters. */
-    double GetBudgetCost(uint32_t in_first, uint32_t in_second, const Settings& in_settings) const;
-
-    /** @brief Finds the cheapest budget partner of a listed cluster among the clusters in the budget list. */
-    void FindBudgetPartner(uint32_t in_index, uint32_t in_listCount, const Settings& in_settings);
-
-    /** @brief Finds the cheapest budget partner of every listed cluster in one pass over the pairs. */
-    void FindAllBudgetPartners(uint32_t in_count, const Settings& in_settings);
-
-    /** @brief Removes a listed cluster from the budget list, which stays in index order, and returns the new length. */
-    uint32_t RemoveFromBudgetList(uint32_t in_index, uint32_t in_listCount);
-
-    /** @brief Sets the budget partner and cost of a listed cluster. */
-    void SetBudgetPartner(uint32_t in_index, uint32_t in_partner, double in_cost);
-
-    /** @brief Finds the new budget partner of a merge target and updates the budget partners of the other listed clusters. */
-    void UpdateBudgetPartners(uint32_t in_source, uint32_t in_target, uint32_t in_listCount, const Settings& in_settings);
-
-    /** @brief Pops budget heap entries until it finds the cluster of the cheapest merge, or returns an invalid index. */
-    uint32_t PopBudgetPick(uint32_t in_listCount, const Settings& in_settings);
-
-    /** @brief Pushes the current budget cost of a listed cluster and makes its older heap entries stale. */
-    void PushBudgetEntry(uint32_t in_index, uint32_t in_listCount);
-
-    /** @brief Refills the budget heap with one entry per listed cluster that can still merge. */
-    void RebuildBudgetHeap(uint32_t in_listCount);
-
-    /** @brief Moves a budget heap entry up until its parent comes before it. */
-    void SiftBudgetUp(uint32_t in_position);
-
-    /** @brief Moves a budget heap entry down until it comes before its children. */
-    void SiftBudgetDown(uint32_t in_position);
-
-    /** @brief Returns true if a budget heap entry must be popped before another. */
-    static bool IsBudgetEntryBefore(const BudgetEntry& in_first, const BudgetEntry& in_second);
 
     /** @brief Returns the index of the node that links an input to its home cluster. */
     uint32_t GetPrimaryNode(uint32_t in_slot) const;
@@ -391,26 +347,18 @@ private:
     float* m_pScratchLogRange = nullptr;               ///< Base 2 logarithm of the range of listed clusters.
     uint64_t* m_pScratchClass = nullptr;               ///< Merge class of listed clusters, which combines group and centred flag.
     uint32_t* m_pScratchPartner = nullptr;             ///< Best merge partner of listed clusters.
-    uint32_t* m_pScratchOrder = nullptr;               ///< Listed clusters sorted by direction Z, or the budget list of clusters that can still merge.
-    double* m_pScratchCost = nullptr;                  ///< Distance or cost to the best partner of listed clusters.
-    uint8_t* m_pScratchAlive = nullptr;                ///< Nonzero for listed clusters that can still merge.
-    uint8_t* m_pScratchBound = nullptr;                ///< Nonzero for listed clusters whose cost is only a lower bound of the cost to their best partner.
-    double* m_pScratchCosLimit = nullptr;              ///< Cosine of the largest angle at which a listed cluster can still find a cheaper partner.
-    uint32_t* m_pScratchVersion = nullptr;             ///< Version of the newest budget heap entry of listed clusters.
-    BudgetEntry* m_pBudgetHeap = nullptr;              ///< Binary min-heap of budget merge costs.
+    uint32_t* m_pScratchOrder = nullptr;               ///< Listed clusters sorted by direction Z.
+    double* m_pScratchDistance = nullptr;              ///< Distance to the best partner of listed clusters.
     uint32_t m_slotCapacity = 0;                       ///< Number of slots.
     uint32_t m_clusterCapacity = 0;                    ///< Number of clusters.
     uint32_t m_hashMask = 0;                           ///< Size of the slot table minus one.
     uint32_t m_slotEnd = 0;                            ///< One past the highest active slot.
     uint32_t m_clusterEnd = 0;                         ///< One past the highest used cluster ID.
     uint32_t m_liveClusters = 0;                       ///< Number of used clusters.
-    uint32_t m_activeClusters = 0;                     ///< Number of clusters that have home inputs and are not dissolving.
     uint32_t m_releasedCount = 0;                      ///< Number of cluster IDs freed in this update.
     uint32_t m_pendingCount = 0;                       ///< Number of inputs that need a cluster in this update.
-    uint32_t m_passthroughCount = 0;                   ///< Number of passthrough inputs in this update.
     uint32_t m_infoCount = 0;                          ///< Number of clusters reported for this frame.
     uint32_t m_contributionCount = 0;                  ///< Number of contributions reported for this frame.
-    uint32_t m_budgetHeapSize = 0;                     ///< Number of entries in the budget heap.
     uint32_t m_frame = 0;                              ///< Update counter.
-    bool m_overBudget = false;                         ///< True if this frame needed more outputs than allowed.
+    float m_positionSmoothing = 0.f;                   ///< Position smoothing coefficient of the current update; 0 when smoothing is off.
 };

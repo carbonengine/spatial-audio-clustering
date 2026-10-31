@@ -86,7 +86,6 @@ void CaptureFrame(const ClusterEngine& in_engine, const std::vector<ClusterInput
 {
     out_view.inputs = in_inputs;
     out_view.updated = in_updated;
-    out_view.overBudget = in_engine.IsOverBudget();
     out_view.clusters.resize(in_engine.GetClusterCount());
     for (uint32_t index = 0; index < in_engine.GetClusterCount(); ++index)
     {
@@ -191,7 +190,6 @@ FrameMetrics FrameTracker::Observe(int in_frame, const FrameView& in_view, doubl
     metrics.frame = in_frame;
     metrics.inputs = static_cast<uint32_t>(in_view.inputs.size());
     metrics.clusters = static_cast<uint32_t>(in_view.clusters.size());
-    metrics.overBudget = in_view.overBudget;
     metrics.updateMicroseconds = in_updateMicroseconds;
 
     std::unordered_set<uint64_t> clusterable;

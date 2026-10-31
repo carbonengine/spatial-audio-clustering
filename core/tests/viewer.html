@@ -218,7 +218,7 @@ const $ = (id) => document.getElementById(id);
 const state = { trace: null, frame: 0, playing: false, carry: 0, last: 0 };
 const limit = () => Math.max(1, Number($("limit").value) || 128);
 
-// Trace input fields: [id, x, y, z, loudness, flags, priority]; flags 1 = clusterable.
+// Trace input fields: [id, x, y, z, flags, priority]; flags 1 = clusterable.
 // Cluster fields: [cluster ID, x, y, z, angular radius, member count]. Links: [input, cluster, gain].
 
 // ---- loading -------------------------------------------------------------
@@ -246,7 +246,7 @@ function loadTrace(text, fileName) {
         frame.home[input] = cluster;
       }
     }
-    frame.passthrough = frame.i.filter((input) => !(input[5] & 1)).length;
+    frame.passthrough = frame.i.filter((input) => !(input[4] & 1)).length;
     frame.before = frame.i.length;
     frame.after = frame.c.length + frame.passthrough;
     // Voices in each cluster's spot, to label the same spots in the view without clustering.
@@ -402,8 +402,7 @@ function drawBefore() {
   drawBackground(view);
   if ($("trails").checked) drawTrails(view, () => "rgba(201, 209, 224, 0.25)");
 
-  const order = frame.i.map((input, index) => index)
-    .sort((a, b) => (frame.i[b][6] - frame.i[a][6]) || (frame.i[b][4] - frame.i[a][4]));
+  const order = frame.i.map((input, index) => index).sort((a, b) => frame.i[b][5] - frame.i[a][5]);
   const dropped = new Set(order.slice(limit()));
   frame.i.forEach((input, index) => {
     const [px, py] = project(view, input[1], input[3]);
@@ -435,14 +434,14 @@ function drawAfter() {
   }
   // Voices, faint, in the color of the object they play through.
   frame.i.forEach((input, index) => {
-    if (!(input[5] & 1)) return;
+    if (!(input[4] & 1)) return;
     const [px, py] = project(view, input[1], input[3]);
     context.fillStyle = frame.home[index] >= 0 ? clusterColor(frame.c[frame.home[index]][0], 0.45) : "rgba(201,209,224,0.45)";
     context.beginPath(); context.arc(px, py, 1.6, 0, Math.PI * 2); context.fill();
   });
   // Passthrough voices keep their own object.
   frame.i.forEach((input) => {
-    if (input[5] & 1) return;
+    if (input[4] & 1) return;
     const [px, py] = project(view, input[1], input[3]);
     context.fillStyle = "#9aa3b2";
     context.fillRect(px - 4, py - 4, 8, 8);

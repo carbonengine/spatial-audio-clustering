@@ -38,9 +38,9 @@ namespace
 /** @brief Writes every frame of a scenario run as JSON for viewer.html.
  *
  * Each frame holds:
- * - "p": maxOutputs, joinAngle and leaveRatio;
- * - "i": inputs as [id, x, y, z, loudness, flags, priority], where id is stable across frames and flags
- *   is 1 for clusterable and 2 for excluded;
+ * - "p": joinAngle and leaveRatio;
+ * - "i": inputs as [id, x, y, z, flags, priority], where id is stable across frames and flags is 1 for clusterable
+ *   and 2 for excluded;
  * - "c": clusters as [cluster ID, x, y, z, angular radius, member count];
  * - "l": contributions as [input index, cluster index, gain at the end of the frame].
  */
@@ -68,15 +68,14 @@ public:
     /** @brief Writes one frame. */
     void WriteFrame(const FrameView& in_view, const ClusterParams& in_params)
     {
-        Write("%s{\"p\":[%u,%g,%g],\"i\":[", m_frames++ > 0 ? ",\n" : "", in_params.maxOutputs, in_params.joinAngle,
-              in_params.leaveRatio);
+        Write("%s{\"p\":[%g,%g],\"i\":[", m_frames++ > 0 ? ",\n" : "", in_params.joinAngle, in_params.leaveRatio);
         for (size_t index = 0; index < in_view.inputs.size(); ++index)
         {
             const ClusterInput& input = in_view.inputs[index];
             const uint32_t id = m_ids.emplace(input.key, static_cast<uint32_t>(m_ids.size())).first->second;
             const int flags = (input.clusterable ? 1 : 0) | (IsExcludedInput(input, in_params) ? 2 : 0);
-            Write("%s[%u,%.2f,%.2f,%.2f,%.3f,%d,%u]", index > 0 ? "," : "", id, input.position.x, input.position.y,
-                  input.position.z, input.loudness, flags, input.priority);
+            Write("%s[%u,%.2f,%.2f,%.2f,%d,%u]", index > 0 ? "," : "", id, input.position.x, input.position.y,
+                  input.position.z, flags, input.priority);
         }
         Write("],\"c\":[");
         for (size_t index = 0; index < in_view.clusters.size(); ++index)
@@ -152,16 +151,16 @@ bool ParseAngle(const std::string& in_text, float& out_degrees)
 
 void PrintMetrics(const FrameMetrics& in_metrics)
 {
-    std::printf("%6d %6u %6u %6u %6u %6u %6u %9.3f %4d %10.2f\n", in_metrics.frame, in_metrics.inputs, in_metrics.passthrough,
+    std::printf("%6d %6u %6u %6u %6u %6u %6u %9.3f %10.2f\n", in_metrics.frame, in_metrics.inputs, in_metrics.passthrough,
                 in_metrics.clusters, in_metrics.outputs, in_metrics.moves, in_metrics.newClusters, in_metrics.maxMemberAngle,
-                in_metrics.overBudget ? 1 : 0, in_metrics.updateMicroseconds);
+                in_metrics.updateMicroseconds);
 }
 
 void WriteCsvRow(std::ofstream& io_csv, const FrameMetrics& in_metrics)
 {
     io_csv << in_metrics.frame << ',' << in_metrics.inputs << ',' << in_metrics.passthrough << ',' << in_metrics.clusters << ','
            << in_metrics.outputs << ',' << in_metrics.moves << ',' << in_metrics.newClusters << ',' << in_metrics.maxMemberAngle
-           << ',' << (in_metrics.overBudget ? 1 : 0) << ',' << in_metrics.updateMicroseconds << '\n';
+           << ',' << in_metrics.updateMicroseconds << '\n';
 }
 }
 
@@ -193,8 +192,6 @@ int RunScenarioMode(const std::vector<std::string>& in_args)
     std::string tracePath;
     float joinAngle = 0.f;
     bool hasJoinAngle = false;
-    uint32_t maxOutputs = 0;
-    bool hasMaxOutputs = false;
     for (size_t index = 1; index < in_args.size(); ++index)
     {
         const std::string& arg = in_args[index];
@@ -221,11 +218,6 @@ int RunScenarioMode(const std::vector<std::string>& in_args)
         {
             valid = ParseAngle(in_args[++index], joinAngle);
             hasJoinAngle = true;
-        }
-        else if (arg == "--max-outputs" && hasValue)
-        {
-            valid = ParseNumber(in_args[++index], maxOutputs);
-            hasMaxOutputs = true;
         }
         else if (arg == "--shuffle")
         {
@@ -262,10 +254,6 @@ int RunScenarioMode(const std::vector<std::string>& in_args)
         {
             io_params.joinAngle = joinAngle;
         }
-        if (hasMaxOutputs)
-        {
-            io_params.maxOutputs = maxOutputs;
-        }
     };
     applyOverrides(scenario.params);
     for (ParamChange& change : scenario.changes)
@@ -287,7 +275,7 @@ int RunScenarioMode(const std::vector<std::string>& in_args)
             std::printf("cannot open '%s'\n", csvPath.c_str());
             return 1;
         }
-        csv << "frame,inputs,passthrough,clusters,outputs,moves,new_clusters,max_member_angle,over_budget,update_us\n";
+        csv << "frame,inputs,passthrough,clusters,outputs,moves,new_clusters,max_member_angle,update_us\n";
     }
 
     TraceWriter trace;
@@ -309,12 +297,11 @@ int RunScenarioMode(const std::vector<std::string>& in_args)
     uint64_t moveSum = 0;
     uint64_t movesAfterSettle = 0;
     double angleMax = 0.0;
-    int overBudgetFrames = 0;
     bool failed = false;
 
     if (!quiet)
     {
-        std::printf(" frame inputs  pass. clust. output  moves newcl. max_angle over  update_us\n");
+        std::printf(" frame inputs  pass. clust. output  moves newcl. max_angle  update_us\n");
     }
     for (int frame = 0; frame < scenario.frames; ++frame)
     {
@@ -340,7 +327,6 @@ int RunScenarioMode(const std::vector<std::string>& in_args)
             movesAfterSettle += metrics.moves;
         }
         angleMax = std::max(angleMax, metrics.maxMemberAngle);
-        overBudgetFrames += metrics.overBudget ? 1 : 0;
         if (!quiet)
         {
             PrintMetrics(metrics);
@@ -366,8 +352,7 @@ int RunScenarioMode(const std::vector<std::string>& in_args)
         {
             std::printf(" (%llu after frame %d)", static_cast<unsigned long long>(movesAfterSettle), scenario.settleFrame);
         }
-        std::printf(", max member angle %.3f, over budget frames %d, update mean %.2f us p99 %.2f us\n", angleMax,
-                    overBudgetFrames, timing.mean, timing.p99);
+        std::printf(", max member angle %.3f, update mean %.2f us p99 %.2f us\n", angleMax, timing.mean, timing.p99);
     }
     return failed ? 1 : 0;
 }
