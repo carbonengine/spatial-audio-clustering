@@ -33,11 +33,12 @@ the specific language governing permissions and limitations under the License.
 // Add parameters IDs here, those IDs should map to the AudioEnginePropertyID
 // attributes in the xml property definition. They follow the order of the
 // parameter block. Max Distance and Smoothing Time were added in 3.1.0 at the
-// end of the block, so banks from 3.0.0 still load.
+// end of the block and the Object Limit was removed in 4.0.0, so banks from
+// 3.0.0 and 3.1.0 still load.
 /// ID of the cluster width parameter.
 static const AkPluginParamID PARAM_CLUSTER_WIDTH_ID = 0;
-/// ID of the object limit parameter.
-static const AkPluginParamID PARAM_OBJECT_LIMIT_ID = 1;
+/// ID of the Object Limit, removed in 4.0.0. Never reuse it: RTPCs in banks from 3.0.0 and 3.1.0 still set it.
+static const AkPluginParamID PARAM_RETIRED_OBJECT_LIMIT_ID = 1;
 /// ID of the priority threshold parameter.
 static const AkPluginParamID PARAM_PRIORITY_THRESHOLD_ID = 2;
 /// ID of the proximity radius parameter.
@@ -54,7 +55,7 @@ static const AkPluginParamID PARAM_CLUSTER_SPREAD_ID = 7;
 static const AkPluginParamID PARAM_MAX_DISTANCE_ID = 8;
 /// ID of the smoothing time parameter.
 static const AkPluginParamID PARAM_SMOOTHING_TIME_ID = 9;
-/// Number of parameters.
+/// Number of parameter IDs, the retired ID 1 included.
 static const AkUInt32 NUM_PARAMS = 10;
 
 /// Largest cluster width in degrees.
@@ -67,23 +68,22 @@ static const AkReal32 PARAM_SMOOTHING_TIME_MAX = 2000.f;
 static const AkReal32 PARAM_HOLD_TIME_MAX = 5000.f;
 /// Largest crossfade time in milliseconds.
 static const AkReal32 PARAM_CROSSFADE_TIME_MAX = 1000.f;
-/// Largest object limit.
-static const AkInt32 PARAM_OBJECT_LIMIT_MAX = 512;
 /// Largest proximity radius in game units.
 static const AkReal32 PARAM_PROXIMITY_RADIUS_MAX = 1000000.f;
 /// Largest playback priority, which is also the largest Priority Threshold value.
 static const AkInt32 PARAM_PRIORITY_MAX = 100;
 
 /// Size in bytes of the parameter block that the authoring plug-in writes to banks.
-static const AkUInt32 PARAMS_BLOCK_SIZE = 8 * sizeof(AkReal32) + 2 * sizeof(AkInt32);
-/// Size in bytes of the parameter block of 3.0.0, which has no Max Distance and Smoothing Time.
+static const AkUInt32 PARAMS_BLOCK_SIZE = 8 * sizeof(AkReal32) + 1 * sizeof(AkInt32);
+/// Size in bytes of the parameter block of 3.1.0, which has the Object Limit after the Cluster Width.
+static const AkUInt32 PARAMS_BLOCK_SIZE_3_1 = 8 * sizeof(AkReal32) + 2 * sizeof(AkInt32);
+/// Size in bytes of the parameter block of 3.0.0, which has the Object Limit too but no Max Distance and Smoothing Time.
 static const AkUInt32 PARAMS_BLOCK_SIZE_3_0 = 6 * sizeof(AkReal32) + 2 * sizeof(AkInt32);
 
 /** @brief Parameters of the effect, all of which RTPCs can drive. */
 struct SpatialClusteringRTPCParams
 {
     AkReal32 clusterWidth;        ///< Angle in degrees under which an input may join a cluster.
-    AkInt32 objectLimit;          ///< Maximum number of outputs, passthrough inputs included; 0 means no limit.
     AkInt32 priorityThreshold;    ///< Inputs with a higher priority are never merged.
     AkReal32 proximityRadius;     ///< Inputs closer to the listener than this distance in game units are never merged.
     AkReal32 holdTime;            ///< Time in milliseconds a change must last before an input leaves its cluster or two clusters merge.

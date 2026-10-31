@@ -311,7 +311,6 @@ namespace
         float x;
         float y;
         float z;
-        float loudness;
     };
 
     struct ObservedCluster
@@ -358,7 +357,7 @@ namespace
         for (AkUInt32 i = 0; i < in_uNumInputs; ++i)
         {
             const ClusterInput& input = in_pInputs[i];
-            frame.inputs.push_back(ObservedInput{ input.key, input.position.x, input.position.y, input.position.z, input.loudness });
+            frame.inputs.push_back(ObservedInput{ input.key, input.position.x, input.position.y, input.position.z });
         }
 
         const AkUInt32 uNumClusters = in_engine.GetClusterCount();
@@ -404,7 +403,6 @@ namespace
         AkUInt64 key;        ///< Audio object key.
         int ship;            ///< Ship of the nearest emitter.
         Vec3 position;       ///< Position.
-        float loudness;      ///< RMS level the plug-in measured.
         int cluster;         ///< Cluster the input contributes most to, or -1.
         float gain;          ///< Gain in that cluster.
         int fadeCluster;     ///< Second cluster while the input fades between two, or -1.
@@ -653,7 +651,7 @@ namespace
         }
     };
 
-    /** @brief Plug-in settings the page drives through RTPCs, plus the debug-only weighting. */
+    /** @brief Plug-in settings the page drives through RTPCs. */
     struct ClusterSettings
     {
         const char* key;            ///< Short name for autorun file names.
@@ -663,25 +661,21 @@ namespace
         double smoothingTime;       ///< Milliseconds.
         double distanceSensitivity; ///< 0 to 1.
         double holdTime;            ///< Milliseconds.
-        double objectLimit;         ///< 0 means no limit.
-        bool loudnessWeighting;     ///< Debug only: weights positions by loudness, as 3.0.0 did.
     };
 
-    /** @brief The fixed plug-in tuned for EVE, its defaults, and 3.0.0 for comparison. */
+    /** @brief The plug-in tuned for EVE, and its defaults. */
     const ClusterSettings kPresets[] = {
-        { "eve", "Fixed, tuned for EVE", 10.0, 1000.0, 250.0, 0.0, 200.0, 0.0, false },
-        { "defaults", "Fixed, plug-in defaults", 10.0, 0.0, 250.0, 0.0, 200.0, 0.0, false },
-        { "v3.0.0", "3.0.0 behaviour", 15.0, 0.0, 0.0, 0.0, 200.0, 0.0, true },
+        { "eve", "Tuned for EVE", 10.0, 1000.0, 250.0, 0.0, 200.0 },
+        { "defaults", "Plug-in defaults", 10.0, 0.0, 250.0, 0.0, 200.0 },
     };
 
-    /** @brief Settings every scenario runs with in autorun: before, after, and variations of the EVE tuning. */
+    /** @brief Settings every scenario runs with in autorun: the defaults, the EVE tuning, and variations of it. */
     const ClusterSettings kAutorunSettings[] = {
-        kPresets[2],
         kPresets[1],
         kPresets[0],
-        { "eve-5deg", "EVE at 5 degrees", 5.0, 1000.0, 250.0, 0.0, 200.0, 0.0, false },
-        { "eve-15deg", "EVE at 15 degrees", 15.0, 1000.0, 250.0, 0.0, 200.0, 0.0, false },
-        { "eve-nosmoothing", "EVE without smoothing", 10.0, 1000.0, 0.0, 0.0, 200.0, 0.0, false },
+        { "eve-5deg", "EVE at 5 degrees", 5.0, 1000.0, 250.0, 0.0, 200.0 },
+        { "eve-15deg", "EVE at 15 degrees", 15.0, 1000.0, 250.0, 0.0, 200.0 },
+        { "eve-nosmoothing", "EVE without smoothing", 10.0, 1000.0, 0.0, 0.0, 200.0 },
     };
 
     /** @brief One run of the autorun sequence. */
@@ -1061,8 +1055,6 @@ struct SpatialClusteringDemoState
     NumericControl* smoothingControl = nullptr;
     NumericControl* distanceControl = nullptr;
     NumericControl* holdControl = nullptr;
-    NumericControl* objectLimitControl = nullptr;
-    ToggleControl* weightingControl = nullptr;
 
     double frameSeconds = 1024.0 / 48000.0;
     std::chrono::steady_clock::time_point lastUpdate;
@@ -1100,11 +1092,9 @@ namespace
         AK::SoundEngine::SetRTPCValue(AK::GAME_PARAMETERS::SC_SMOOTHINGTIME, static_cast<AkRtpcValue>(settings.smoothingTime));
         AK::SoundEngine::SetRTPCValue(AK::GAME_PARAMETERS::SC_DISTANCESENSITIVITY, static_cast<AkRtpcValue>(settings.distanceSensitivity));
         AK::SoundEngine::SetRTPCValue(AK::GAME_PARAMETERS::SC_HOLDTIME, static_cast<AkRtpcValue>(settings.holdTime));
-        AK::SoundEngine::SetRTPCValue(AK::GAME_PARAMETERS::SC_OBJECTLIMIT, static_cast<AkRtpcValue>(settings.objectLimit));
-        SetSpatialClusteringDebugLoudnessWeighting(settings.loudnessWeighting);
     }
 
-    /** @brief Moves the sliders and the weighting toggle to the current settings. */
+    /** @brief Moves the scenario toggle and the sliders to the current settings. */
     void SyncControls(const SpatialClusteringDemoState& in_state)
     {
         const ClusterSettings& settings = in_state.settings;
@@ -1116,8 +1106,6 @@ namespace
         in_state.smoothingControl->SetValue(settings.smoothingTime);
         in_state.distanceControl->SetValue(settings.distanceSensitivity);
         in_state.holdControl->SetValue(settings.holdTime);
-        in_state.objectLimitControl->SetValue(settings.objectLimit);
-        in_state.weightingControl->SetSelectedIndex(settings.loudnessWeighting ? 1 : 0);
     }
 
     void SetEmitterPosition(AkGameObjectID in_id, const Vec3& in_position)
@@ -1284,7 +1272,7 @@ namespace
         for (const ObservedInput& input : in_frame.inputs)
         {
             const Vec3 position{ input.x, input.y, input.z };
-            record.inputs.push_back(InputRecord{ input.key, FindShip(io_state, position), position, input.loudness, -1, 0.f, -1, 0.f });
+            record.inputs.push_back(InputRecord{ input.key, FindShip(io_state, position), position, -1, 0.f, -1, 0.f });
         }
         for (const ObservedLink& link : in_frame.links)
         {
@@ -1423,11 +1411,11 @@ namespace
         }
 
         std::ofstream results(AutorunPath(io_state, "results.csv"), std::ios::trunc);
-        results << "scenario,settings,clusterWidth,maxDistance,smoothingMs,distanceSensitivity,holdTimeMs,objectLimit,weighting,frames,"
+        results << "scenario,settings,clusterWidth,maxDistance,smoothingMs,distanceSensitivity,holdTimeMs,frames,"
                    "droppedFrames,inputs,outputsMean,outputsMax,wobbleRmsDeg,backForthDegPerSec,stepP99Deg,stepMaxDeg,mixedPercent,"
                    "clustersPerShip,offsetMeanDeg,offsetP95Deg,movesPerSec\n";
 
-        // The page measures what the plug-in does; nobody needs to hear thirty runs.
+        // The page measures what the plug-in does; nobody needs to hear twenty-five runs.
         AK::SoundEngine::SetOutputVolume(AK::SoundEngine::GetOutputID(AK_INVALID_UNIQUE_ID, 0), 0.f);
         io_state.autorunPhase = AutorunPhase::Gap;
         io_state.autorunPhaseStart = 0.0;
@@ -1441,12 +1429,11 @@ namespace
 
         const ClusterSettings& settings = run.settings;
         char line[512];
-        snprintf(line, sizeof(line), "%s,%s,%.0f,%.0f,%.0f,%.2f,%.0f,%.0f,%s,%zu,%u,%.1f,%.2f,%u,%.3f,%.3f,%.3f,%.3f,%.1f,%.3f,%.3f,%.3f,%.3f\n",
+        snprintf(line, sizeof(line), "%s,%s,%.0f,%.0f,%.0f,%.2f,%.0f,%zu,%u,%.1f,%.2f,%u,%.3f,%.3f,%.3f,%.3f,%.1f,%.3f,%.3f,%.3f,%.3f\n",
                  io_state.scenarios[run.scenario].key, settings.key, settings.clusterWidth, settings.maxDistance, settings.smoothingTime,
-                 settings.distanceSensitivity, settings.holdTime, settings.objectLimit, settings.loudnessWeighting ? "loudness" : "count",
-                 metrics.frames, io_state.droppedFrames, metrics.inputs, metrics.outputsMean, metrics.outputsMax, metrics.wobbleRms, metrics.backForth,
-                 metrics.stepP99, metrics.stepMax, metrics.mixedPercent, metrics.clustersPerShip, metrics.offsetMean, metrics.offsetP95,
-                 metrics.movesPerSecond);
+                 settings.distanceSensitivity, settings.holdTime, metrics.frames, io_state.droppedFrames, metrics.inputs, metrics.outputsMean,
+                 metrics.outputsMax, metrics.wobbleRms, metrics.backForth, metrics.stepP99, metrics.stepMax, metrics.mixedPercent,
+                 metrics.clustersPerShip, metrics.offsetMean, metrics.offsetP95, metrics.movesPerSecond);
         std::ofstream(AutorunPath(io_state, "results.csv"), std::ios::app) << line;
 
         // Every cluster and ship position of the run, for plotting azimuth over time.
@@ -1539,10 +1526,9 @@ namespace
     {
         char text[256];
         snprintf(text, sizeof(text),
-                 "\"clusterWidth\":%g,\"maxDistance\":%g,\"smoothingTime\":%g,\"distanceSensitivity\":%g,\"holdTime\":%g,"
-                 "\"objectLimit\":%g,\"loudness\":%s",
+                 "\"clusterWidth\":%g,\"maxDistance\":%g,\"smoothingTime\":%g,\"distanceSensitivity\":%g,\"holdTime\":%g",
                  in_settings.clusterWidth, in_settings.maxDistance, in_settings.smoothingTime, in_settings.distanceSensitivity,
-                 in_settings.holdTime, in_settings.objectLimit, in_settings.loudnessWeighting ? "true" : "false");
+                 in_settings.holdTime);
         io_json += text;
     }
 
@@ -1589,7 +1575,7 @@ namespace
             json += text;
         }
 
-        // Inputs as [x, y, z, ship, loudness, cluster, gain, fade cluster, fade gain] and clusters as
+        // Inputs as [x, y, z, ship, cluster, gain, fade cluster, fade gain] and clusters as
         // [track, x, y, z, angular radius, members, main ship, ships], to keep each frame small.
         json += "],\"inputs\":[";
         if (!in_state.history.empty())
@@ -1598,9 +1584,8 @@ namespace
             for (size_t i = 0; i < frame.inputs.size(); ++i)
             {
                 const InputRecord& input = frame.inputs[i];
-                snprintf(text, sizeof(text), "%s[%.2f,%.2f,%.2f,%d,%.4f,%d,%.3f,%d,%.3f]", i > 0 ? "," : "", input.position.x,
-                         input.position.y, input.position.z, input.ship, input.loudness, input.cluster, input.gain, input.fadeCluster,
-                         input.fadeGain);
+                snprintf(text, sizeof(text), "%s[%.2f,%.2f,%.2f,%d,%d,%.3f,%d,%.3f]", i > 0 ? "," : "", input.position.x,
+                         input.position.y, input.position.z, input.ship, input.cluster, input.gain, input.fadeCluster, input.fadeGain);
                 json += text;
             }
             json += "],\"clusters\":[";
@@ -1659,10 +1644,6 @@ namespace
             settings.distanceSensitivity = std::max(0.0, std::min(1.0, value));
         else if (name == "holdTime")
             settings.holdTime = std::max(0.0, std::min(2000.0, value));
-        else if (name == "objectLimit")
-            settings.objectLimit = std::round(std::max(0.0, std::min(64.0, value)));
-        else if (name == "loudness")
-            settings.loudnessWeighting = value != 0.0;
         else
             return;
         ApplyParameters(io_state);
@@ -1835,7 +1816,7 @@ void DemoSpatialClustering::Draw()
 
     // A value bar beside each slider, between the control labels and the view.
     NumericControl* const sliders[] = { state.widthControl, state.maxDistanceControl, state.smoothingControl,
-                                        state.distanceControl, state.holdControl, state.objectLimitControl };
+                                        state.distanceControl, state.holdControl };
     const int controlHeight = GetLineHeight(DrawStyle_Control);
     const int barStart = static_cast<int>(width * 0.40);
     const int barEnd = static_cast<int>(width * 0.47);
@@ -1919,9 +1900,8 @@ void DemoSpatialClustering::Draw()
             Line(x, y, clusterX[static_cast<size_t>(input.cluster)], clusterY[static_cast<size_t>(input.cluster)], Dim(color, 0.3f + 0.3f * input.gain));
         if (input.fadeCluster >= 0)
             Line(x, y, clusterX[static_cast<size_t>(input.fadeCluster)], clusterY[static_cast<size_t>(input.fadeCluster)], Dim(color, 0.3f));
-        const int arm = 2 + static_cast<int>(std::max(0.0, std::min(3.0, std::log10(std::max(1e-6, static_cast<double>(input.loudness)) * 1000.0))));
-        Line(x - arm, y, x + arm, y, color);
-        Line(x, y - arm, x, y + arm, color);
+        Line(x - 3, y, x + 3, y, color);
+        Line(x, y - 3, x, y + 3, color);
     }
 
     // An arc across the given half angle in degrees around an azimuth, at a distance in pixels from the listener.
@@ -1993,8 +1973,8 @@ void DemoSpatialClustering::Draw()
 
     // Metrics.
     const Metrics live = state.Autorun() ? Metrics() : state.live;
-    snprintf(text, sizeof(text), "Inputs %zu   Clusters %zu   Frame %.1f ms   %.0f s   %s weights", frame.inputs.size(), frame.clusters.size(),
-             state.frameSeconds * 1000.0, state.time, state.settings.loudnessWeighting ? "Loudness" : "Count");
+    snprintf(text, sizeof(text), "Inputs %zu   Clusters %zu   Frame %.1f ms   %.0f s", frame.inputs.size(), frame.clusters.size(),
+             state.frameSeconds * 1000.0, state.time);
     DrawTextOnScreen(text, textX, textY, DrawStyle_Text);
     textY += lineHeight;
     if (!state.Autorun())
@@ -2094,14 +2074,6 @@ void DemoSpatialClustering::InitControls()
     state.smoothingControl = addSlider("Smoothing Time (ms):", 0.0, 1000.0, 25.0, (PageMFP)&DemoSpatialClustering::OnSmoothingTimeChanged);
     state.distanceControl = addSlider("Distance Sensitivity:", 0.0, 1.0, 0.05, (PageMFP)&DemoSpatialClustering::OnDistanceSensitivityChanged);
     state.holdControl = addSlider("Hold Time (ms):", 0.0, 2000.0, 50.0, (PageMFP)&DemoSpatialClustering::OnHoldTimeChanged);
-    state.objectLimitControl = addSlider("Object Limit:", 0.0, 64.0, 1.0, (PageMFP)&DemoSpatialClustering::OnObjectLimitChanged);
-
-    state.weightingControl = new ToggleControl(*this);
-    state.weightingControl->SetLabel("Weighting:");
-    state.weightingControl->AddOption("Count (fixed)");
-    state.weightingControl->AddOption("Loudness (3.0.0, debug)");
-    state.weightingControl->SetDelegate((PageMFP)&DemoSpatialClustering::OnWeightingChanged);
-    m_Controls.push_back(state.weightingControl);
 
     SyncControls(state);
 }
@@ -2151,18 +2123,6 @@ void DemoSpatialClustering::OnDistanceSensitivityChanged(void* in_pSender, Contr
 void DemoSpatialClustering::OnHoldTimeChanged(void* in_pSender, ControlEvent*)
 {
     m_pState->settings.holdTime = static_cast<NumericControl*>(in_pSender)->GetValue();
-    ApplyParameters(*m_pState);
-}
-
-void DemoSpatialClustering::OnObjectLimitChanged(void* in_pSender, ControlEvent*)
-{
-    m_pState->settings.objectLimit = static_cast<NumericControl*>(in_pSender)->GetValue();
-    ApplyParameters(*m_pState);
-}
-
-void DemoSpatialClustering::OnWeightingChanged(void* in_pSender, ControlEvent*)
-{
-    m_pState->settings.loudnessWeighting = static_cast<ToggleControl*>(in_pSender)->SelectedIndex() == 1;
     ApplyParameters(*m_pState);
 }
 

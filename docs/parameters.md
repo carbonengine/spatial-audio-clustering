@@ -1,11 +1,10 @@
 # Parameters
 
-All parameters can be driven by RTPCs. The Wwise property editor groups them like the table below, and its help panel has the same descriptions. Most scenes only need **Cluster Width**, and **Object Limit** when you have a fixed object budget.
+All parameters can be driven by RTPCs. The Wwise property editor groups them like the table below, and its help panel has the same descriptions. Most scenes only need **Cluster Width**.
 
 | Group | Parameter | Range | Default | Description |
 |---|---|---|---|---|
-| Clustering | Cluster Width, degrees | 0 to 15 | 10 | Largest angle between an input and a cluster for the input to join it. 0 turns off merging by angle. |
-| Clustering | Object Limit | 0 to 512 | 0 | Largest number of outputs, passthrough outputs included. 0 means no limit. |
+| Clustering | Cluster Width, degrees | 0 to 15 | 10 | Largest angle between an input and a cluster for the input to join it. 0 turns off merging. |
 | Clustering | Max Distance, game units | 0 to 1,000,000 | 0 | Largest distance between an input and a cluster for the input to join it, on top of the Cluster Width. Set it to about the size of the objects whose sounds should merge, such as a ship. 0 means no limit. The slider goes to 10000; type larger values. |
 | Exclusions | Priority Threshold | 0 to 100 | 100 | Inputs with a priority above this value are never merged. 100 excludes nothing. |
 | Exclusions | Proximity Radius, game units | 0 to 1,000,000 | 0 | Inputs closer to the listener than this are never merged. The slider goes to 1000; type larger values. |
@@ -17,8 +16,13 @@ All parameters can be driven by RTPCs. The Wwise property editor groups them lik
 
 Hold Time and Crossfade Time are rounded to whole audio frames. At 48 kHz with 1024-sample buffers, one frame is about 21 ms. A crossfade always lasts at least one frame.
 
-The same controls cover the whole range. The Object Limit at 1 mixes all clusterable inputs into one object whatever the Cluster Width, as long as no passthrough, excluded or listener-position inputs need outputs of their own and all inputs carry the same custom metadata. A Cluster Width of 0 only merges when the limit is reached.
-
-Before 3.1.0, the Cluster Width went up to 180 degrees. Banks made with 3.0.0 still load, with Max Distance off, the default Smoothing Time, and a Cluster Width above 15 treated as 15.
-
 See [How it works](how-it-works.md) for what each parameter does in detail.
+
+## Upgrading from 3.x
+
+Version 4.0.0 removes the Object Limit and the loudness weighting of 3.0.0. The plug-in only groups nearby inputs, and each input counts once in its cluster's position, as in 3.1.0. To cap the number of objects, use Wwise itself, see [Object Count](best-practices.md#object-count).
+
+- Update the plug-in in Wwise and in the game together. A 3.x plug-in in the game rejects the settings in banks made with 4.0.0 and does not start.
+- Banks made with 3.0.0 or 3.1.0 still load, and their Object Limit value is ignored, including an RTPC on it.
+- Delete any RTPC on Object Limit from your effects and ShareSets. Wwise keeps it in the project without a warning and writes it into new banks, where the plug-in ignores it.
+- Banks made with 3.0.0 also get Max Distance off, the default Smoothing Time, and a Cluster Width above 15 treated as 15, since it went up to 180 degrees before 3.1.0.

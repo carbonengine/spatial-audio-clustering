@@ -77,8 +77,10 @@ GAME_PARAMETERS = [
     ("SC_SmoothingTime", "CCP:smoothingTime", 0.0, 2000.0, 250.0),
     ("SC_DistanceSensitivity", "CCP:distanceSensitivity", 0.0, 1.0, 0.0),
     ("SC_HoldTime", "CCP:holdTime", 0.0, 2000.0, 200.0),
-    ("SC_ObjectLimit", "CCP:objectLimit", 0.0, 64.0, 0.0),
 ]
+
+# Game parameters that earlier versions of the page created, removed from an existing copy's project.
+RETIRED_GAME_PARAMETERS = ["SC_ObjectLimit"]
 
 # Sounds: file name, Wwise name, event name, looping, volume in dB, pitch randomization in cents.
 SOUNDS = [
@@ -550,6 +552,13 @@ def build_wwise_project(waapi, sounds_folder):
                 {"x": low, "y": low, "shape": "Linear"},
                 {"x": high, "y": high, "shape": "Linear"}]}})
     set_object(waapi, shareset, {"@RTPC": rtpcs})
+    existing = waapi.call("ak.wwise.core.object.get",
+                          {"from": {"path": [parameters]}, "transform": [{"select": ["children"]}]},
+                          {"return": ["name", "path"]}).get("return", [])
+    for entry in existing:
+        if entry.get("name") in RETIRED_GAME_PARAMETERS:
+            waapi.call("ak.wwise.core.object.delete", {"object": entry["path"]})
+            log("Removed the game parameter " + entry["name"] + ", which the page no longer uses")
 
     waapi.call("ak.wwise.core.object.create", {
         "parent": BUS_PARENT, "type": "Bus", "name": BUS_NAME, "onNameConflict": "merge",

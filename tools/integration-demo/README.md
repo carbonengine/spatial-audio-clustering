@@ -1,6 +1,6 @@
 # Integration Demo Page
 
-A Spatial Clustering page for the Wwise Integration Demo. It flies ships with engines and turrets around the listener at EVE distances, plays them through a bus with the plug-in, and draws the clusters the plug-in forms, with trails and jitter metrics. The plug-in runs in the real sound engine on the real audio, so the loudness it weights by is the measured RMS of each voice.
+A Spatial Clustering page for the Wwise Integration Demo. It flies ships with engines and turrets around the listener at EVE distances, plays them through a bus with the plug-in, and draws the clusters the plug-in forms, with trails and jitter metrics. The plug-in runs in the real sound engine on the real audio.
 
 The Integration Demo is Audiokinetic sample code, so it is not in this repository. `setup.py` copies it from your Wwise SDK and adds the page.
 
@@ -20,7 +20,7 @@ The script:
 2. Patches the copy. It builds into its own `bin\IntegrationDemo_SpatialClustering` folder, adds a **Spatial Clustering Demo** button to the main menu, draws smaller text, fixes a line buffer overflow in the D3D11 renderer that crashes busy frames, gives the window an arrow cursor and passes the mouse to the pages (the stock Windows demo does neither), opens a 1280 x 720 window instead of covering the screen, and compiles the page and the plug-in from this repository with `SPATIAL_CLUSTERING_DEBUG` defined.
 3. Generates the page's sounds, and uses WAAPI to add them to the copy's Wwise project with a bus, attenuation, events and a bank:
    - The bus is an Audio Objects bus with the plug-in as a ShareSet.
-   - Game parameters `SC_ClusterWidth`, `SC_MaxDistance`, `SC_SmoothingTime`, `SC_DistanceSensitivity`, `SC_HoldTime` and `SC_ObjectLimit` drive the plug-in through RTPCs.
+   - Game parameters `SC_ClusterWidth`, `SC_MaxDistance`, `SC_SmoothingTime`, `SC_DistanceSensitivity` and `SC_HoldTime` drive the plug-in through RTPCs. On a copy made by an earlier version, this step also removes the `SC_ObjectLimit` game parameter.
 4. Generates the Windows banks and builds `Profile(StaticCRT)`.
 
 After you edit the page or the plug-in, rebuild with `--steps build`. `--force` copies the demo again from scratch.
@@ -50,15 +50,14 @@ The listener is in the centre, facing up. Distance uses a log scale with rings a
 - White circles are cluster outputs. Each has an arc for its angular width and a yellow trail of the last 1.5 s. A steady cluster leaves a short, smooth trail; a jittering one scribbles.
 - Lines link each input to the cluster it is mixed into.
 
-The controls choose the scenario and a preset, and the sliders set the plug-in's Cluster Width, Max Distance, Smoothing Time, Distance Sensitivity, Hold Time and Object Limit. Drag a slider with the mouse or use LEFT/RIGHT. The bar beside each slider shows where it is in its range.
+The controls choose the scenario and a preset, and the sliders set the plug-in's Cluster Width, Max Distance, Smoothing Time, Distance Sensitivity and Hold Time. Drag a slider with the mouse or use LEFT/RIGHT. The bar beside each slider shows where it is in its range.
 
 | Preset | Settings |
 |---|---|
-| Fixed, tuned for EVE | Cluster Width 10, Max Distance 1000 m, Smoothing Time 250 ms |
-| Fixed, plug-in defaults | Cluster Width 10, no Max Distance, Smoothing Time 250 ms |
-| 3.0.0 behaviour | Cluster Width 15, no Max Distance, no smoothing, positions weighted by loudness |
+| Tuned for EVE | Cluster Width 10, Max Distance 1000 m, Smoothing Time 250 ms |
+| Plug-in defaults | Cluster Width 10, no Max Distance, Smoothing Time 250 ms |
 
-**Weighting** switches between counting each input once, which is what the plug-in does, and the loudness weighting of 3.0.0. The loudness option exists only in `SPATIAL_CLUSTERING_DEBUG` builds, for comparison.
+Each input counts once in its cluster's position, however loud it is.
 
 The blue arc outside each cluster is the zone a new input must be in to join it. Max Distance narrows it at range.
 
@@ -82,4 +81,4 @@ set SPATIAL_CLUSTERING_DEMO_AUTORUN=D:\results
 
 ## Debug Hook
 
-The page reads each frame through `SetSpatialClusteringDebugObserver` in `wwise/SoundEnginePlugin/SpatialClusteringDebug.h`. It sees the inputs the plug-in receives, the clusters it reports and the gain of every input in every cluster. The hook and the equal weighting switch only exist when `SPATIAL_CLUSTERING_DEBUG` is defined, so release builds are unchanged. A game can use the same hook for its own debug view.
+The page reads each frame through `SetSpatialClusteringDebugObserver` in `wwise/SoundEnginePlugin/SpatialClusteringDebug.h`. It sees the inputs the plug-in receives, the clusters it reports and the gain of every input in every cluster. The hook only exists when `SPATIAL_CLUSTERING_DEBUG` is defined, so release builds are unchanged. A game can use the same hook for its own debug view.
