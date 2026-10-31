@@ -35,6 +35,7 @@ set SPATIAL_CLUSTERING_DEMO_OPEN=1
 ```
 
 - The left column chooses the scenario and a preset, and its sliders drive the plug-in through the same RTPCs as the page.
+- Max Distance is a box you type into: metres, or with `km`, up to 10 km, and 0 or `off` turns it off. Enter or clicking away sends it, and Escape puts back the current value. It starts at the preset's value.
 - The numbers across the top are the live metrics of the last 5 s.
 - The centre shows the listener from above. Drag to pan, scroll to zoom, and double-click to fit. Hover a cluster to see its inputs, and click it to follow it.
 - The chart follows the selected cluster's direction over the last 10 s next to the true direction of its main ship. A cluster that jitters draws a jagged line beside a smooth dashed one.

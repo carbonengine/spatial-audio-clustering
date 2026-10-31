@@ -157,6 +157,19 @@
   }
   input[type="range"]::-moz-range-thumb { width: 10px; height: 10px; border-radius: 50%; background: var(--bg); border: 2px solid var(--ink); }
   input[type="range"]:disabled { opacity: 0.4; cursor: default; }
+  .entry-box {
+    display: flex; align-items: center; gap: 6px; height: 32px; margin-top: 6px; padding: 0 10px;
+    border: 1px solid var(--hair); border-radius: 6px; cursor: text;
+  }
+  .entry-box:hover { border-color: var(--faint); }
+  .entry-box:focus-within { border-color: var(--ink); box-shadow: 0 0 0 1px var(--ink); }
+  .entry-box input {
+    flex: 1; min-width: 0; border: 0; padding: 0; background: transparent; outline: none;
+    font-weight: 600; font-variant-numeric: tabular-nums;
+  }
+  .entry-box input:disabled { opacity: 0.4; }
+  .entry-box .unit { color: var(--muted); }
+  .entry-hint { color: var(--muted); font-size: 11px; margin-top: 4px; }
   .hint { color: var(--muted); font-size: 12px; margin-top: 10px; }
 
   main.view { grid-column: 2; grid-row: 3; position: relative; min-width: 0; min-height: 0; border-right: 1px solid var(--hair); }
@@ -332,7 +345,7 @@ const CHART_SECONDS = 10;
 
 const SLIDERS = [
   { key: "clusterWidth", name: "Cluster Width", unit: "°", min: 0, max: 15, step: 1, digits: 0 },
-  { key: "maxDistance", name: "Max Distance", unit: " m", min: 0, max: 5000, step: 50, digits: 0, zero: "off" },
+  { key: "maxDistance", name: "Max Distance", unit: " m", min: 0, max: 10000, step: 1, digits: 0, zero: "off", entry: true },
   { key: "smoothingTime", name: "Smoothing Time", unit: " ms", min: 0, max: 1000, step: 25, digits: 0, zero: "off" },
   { key: "distanceSensitivity", name: "Distance Sensitivity", unit: "", min: 0, max: 1, step: 0.05, digits: 2 },
   { key: "holdTime", name: "Hold Time", unit: " ms", min: 0, max: 2000, step: 50, digits: 0 },
@@ -379,9 +392,63 @@ function formatSetting(def, value) {
   return { text: Number(value).toFixed(def.digits), unit: def.unit };
 }
 
+// Reads "1500", "1 500", "1.5 km" or "off". Returns metres, or null when the text is not a distance.
+function parseDistance(text) {
+  const t = text.trim().toLowerCase().replace(/[\s,_]/g, "");
+  if (t === "off") return 0;
+  const match = /^(\d+(?:\.\d*)?|\.\d+)(km|m)?$/.exec(t);
+  if (!match) return null;
+  return parseFloat(match[1]) * (match[2] === "km" ? 1000 : 1);
+}
+
+// A typed entry for settings that need an exact value rather than a position on a range.
+// The value is sent on Enter or when the box loses focus; Escape puts back the demo's value.
+function buildEntry(def, section) {
+  const wrapper = document.createElement("div");
+  wrapper.className = "slider entry";
+  const name = document.createElement("label");
+  name.className = "slider-name";
+  name.textContent = def.name;
+  name.htmlFor = "entry-" + def.key;
+  const box = document.createElement("div");
+  box.className = "entry-box";
+  const input = document.createElement("input");
+  input.type = "text";
+  input.id = "entry-" + def.key;
+  input.inputMode = "decimal";
+  input.autocomplete = "off";
+  input.spellcheck = false;
+  const unit = document.createElement("span");
+  unit.className = "unit";
+  unit.textContent = def.unit.trim();
+  box.append(input, unit);
+  box.addEventListener("pointerdown", (event) => { if (event.target !== input) { event.preventDefault(); input.focus(); } });
+  const hint = document.createElement("div");
+  hint.className = "entry-hint";
+  hint.id = "entry-hint-" + def.key;
+  hint.textContent = "0 turns it off. Up to " + def.max / 1000 + " km.";
+  input.setAttribute("aria-describedby", hint.id);
+  const current = () => (frame ? frame.settings[def.key] : 0);
+  input.addEventListener("keydown", (event) => {
+    if (event.key === "Enter") input.blur();
+    if (event.key === "Escape") { input.value = Math.round(current()); input.blur(); }
+  });
+  input.addEventListener("blur", () => {
+    const typed = parseDistance(input.value);
+    if (typed === null) { input.value = Math.round(current()); return; }
+    const value = Math.round(Math.max(def.min, Math.min(def.max, typed)));
+    input.value = value;
+    if (value !== Math.round(current())) send(def.key, value);
+  });
+  wrapper.append(name, box, hint);
+  section.append(wrapper);
+  sliderInputs[def.key] = { input, def };
+}
+
 function buildSliders() {
   const section = document.getElementById("sliders");
   for (const def of SLIDERS) {
+    if (def.entry) { buildEntry(def, section); continue; }
     const wrapper = document.createElement("div");
     wrapper.className = "slider";
     const head = document.createElement("div");
@@ -449,6 +516,10 @@ function syncControls() {
   for (const def of SLIDERS) {
     const slider = sliderInputs[def.key];
     slider.input.disabled = frame.autorun;
+    if (def.entry) {
+      if (document.activeElement !== slider.input) slider.input.value = Math.round(s[def.key]);
+      continue;
+    }
     if (draggingSlider === def.key || document.activeElement === slider.input && draggingSlider) continue;
     slider.input.value = s[def.key];
     showSlider(def, s[def.key]);
