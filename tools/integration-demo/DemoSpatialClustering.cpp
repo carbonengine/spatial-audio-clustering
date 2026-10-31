@@ -2090,7 +2090,7 @@ void DemoSpatialClustering::InitControls()
     };
     SpatialClusteringDemoState& state = *m_pState;
     state.widthControl = addSlider("Cluster Width (deg):", 0.0, 15.0, 1.0, (PageMFP)&DemoSpatialClustering::OnClusterWidthChanged);
-    state.maxDistanceControl = addSlider("Max Distance (m):", 0.0, 5000.0, 50.0, (PageMFP)&DemoSpatialClustering::OnMaxDistanceChanged);
+    state.maxDistanceControl = addSlider("Max Distance (m):", 0.0, 10000.0, 100.0, (PageMFP)&DemoSpatialClustering::OnMaxDistanceChanged);
     state.smoothingControl = addSlider("Smoothing Time (ms):", 0.0, 1000.0, 25.0, (PageMFP)&DemoSpatialClustering::OnSmoothingTimeChanged);
     state.distanceControl = addSlider("Distance Sensitivity:", 0.0, 1.0, 0.05, (PageMFP)&DemoSpatialClustering::OnDistanceSensitivityChanged);
     state.holdControl = addSlider("Hold Time (ms):", 0.0, 2000.0, 50.0, (PageMFP)&DemoSpatialClustering::OnHoldTimeChanged);
