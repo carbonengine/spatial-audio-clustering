@@ -19,9 +19,9 @@ Inputs at the listener position, closer than 0.0001 game units, such as sounds o
 
 ## Joining and Leaving
 
-- A new input joins the nearest cluster within the **Cluster Width**. If there is none, it starts a new cluster.
+- A new input joins the nearest cluster within the **Cluster Width**. With **Max Distance** above 0, the cluster must also be within that distance of the input. If there is none, it starts a new cluster.
 - When the **Object Limit** is reached, a new input with no cluster within the **Cluster Width** joins the nearest cluster within 1.5 × the **Cluster Width**. If there is none either, it still starts a new cluster, and the output budget merges the closest pair of clusters in the same frame.
-- An input leaves its cluster only after it has been farther than 1.5 × the **Cluster Width** from the cluster for the **Hold Time**. The gap between the two angles and the waiting time stop inputs from switching back and forth. With a Cluster Width of 120° or more, inputs never leave because of their direction.
+- An input leaves its cluster only after it has been farther than 1.5 × the **Cluster Width**, or 1.5 × the **Max Distance**, from the cluster for the **Hold Time**. The gap between joining and leaving and the waiting time stop inputs from switching back and forth.
 - A leaving input joins another cluster within the **Cluster Width**, or starts its own cluster. While the **Object Limit** is reached and no other cluster is within the **Cluster Width**, it stays in its cluster and tries again after another Hold Time.
 - An input whose custom metadata plug-in types change leaves its cluster right away, with a crossfade, unless it is the only input in the cluster.
 - A cluster with a single input follows that input, and the input never leaves it. The cluster can still merge with another one.
@@ -34,22 +34,23 @@ A switch between clustered and passthrough, for example when an RTPC moves Speak
 
 ## Merging
 
-When a cluster's nearest neighbor stays within the **Cluster Width** for the **Hold Time**, the two clusters merge. The quieter cluster fades into the louder one. A merge only happens if the merged cluster would still fit within the **Cluster Width**.
+When a cluster's nearest neighbor stays within the **Cluster Width**, and within the **Max Distance** when it is above 0, for the **Hold Time**, the two clusters merge. The cluster with fewer inputs fades into the other. A merge only happens if the merged cluster would still fit within the **Cluster Width**.
 
 ## Output Budget
 
 With an **Object Limit** above 0, the plug-in counts clusters plus passthrough outputs. When the count is over the limit, it merges the closest pairs of clusters right away, without waiting for the Hold Time. A higher priority makes a pair count as farther apart, so it merges later.
 
-- Budget merges have no angle limit, so a tight budget can produce wide clusters.
+- Budget merges have no angle or distance limit, so a tight budget can produce wide clusters.
 - At the limit, a new input that is farther than 1.5 × the **Cluster Width** from every cluster gets a cluster of its own, and the closest pair of clusters merges instead. A sound far from all others is therefore not pulled into a distant cluster.
 - Passthrough inputs, excluded inputs, clusters at the listener position and clusters with different custom metadata cannot be merged. If the limit cannot be reached, the plug-in posts a message to the Capture Log.
 - A cluster that has been merged keeps its output until the inputs moving out of it have faded, so the number of outputs can be above the limit for up to two crossfades.
 
 ## Cluster Outputs
 
-- **Position**: the average direction of the contributing inputs, at their average distance. Each input counts by its RMS level, smoothed over about 50 ms, so a cluster sits closer to its louder inputs.
+- **Position**: the average direction of the contributing inputs, at their average distance. Each input counts once, whatever its level, so the cluster sits where most of its inputs are and a single loud sound does not drag it around.
+- **Smoothing**: an input's pull on the position fades in over the **Smoothing Time** after it starts, and fades out over the same time after it stops or moves to another cluster. Short sounds such as weapon shots then make the cluster glide instead of jump. When the inputs move together, the cluster follows them without delay.
 - **One contributing input**: the output copies the input's positioning.
-- **Several contributing inputs, including inputs fading in or out**: the output uses Position spatialization at the cluster position with the default orientation. Its spread is the larger of the representative input's spread and **Cluster Spread** × cluster angular radius / 180°. The representative is the loudest input, and it can change from frame to frame.
+- **Several contributing inputs, including inputs fading in or out**: the output uses Position spatialization at the cluster position with the default orientation. Its spread is the larger of the representative input's spread and **Cluster Spread** × cluster angular radius / 180°. The representative is the input with the strongest pull on the position, which is the input that has been in the cluster longest.
 - **Priority**: the highest priority among the contributing inputs.
 - **Custom metadata**: copied from the representative input.
 - **Name**: cluster outputs appear as `Cluster <id>` in the profiler. Passthrough outputs are named `Passthrough`, or keep the name an upstream object processor gave their input.

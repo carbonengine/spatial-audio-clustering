@@ -40,6 +40,12 @@ trademarks of CCP ehf.
 
 #include <cmath>
 
+#ifdef SPATIAL_CLUSTERING_DEBUG
+#include "SpatialClusteringDebug.h"
+
+#include <atomic>
+#endif
+
 AK::IAkPlugin* CreateSpatialClusteringFX(AK::IAkPluginMemAlloc* in_pAllocator)
 {
     return AK_PLUGIN_NEW(in_pAllocator, SpatialClusteringFX());
@@ -209,7 +215,32 @@ namespace
     {
         return in_table.pKeys != nullptr || in_table.uNumReservedEntries != 0;
     }
+
+#ifdef SPATIAL_CLUSTERING_DEBUG
+    /** @brief Debug observer that every instance calls at the end of Execute, or nullptr. */
+    std::atomic<SpatialClusteringDebugObserver> g_debugObserver{ nullptr };
+
+    /** @brief Cookie passed to the debug observer. */
+    std::atomic<void*> g_pDebugCookie{ nullptr };
+
+    /** @brief True to weight inputs by loudness, as 3.0.0 did, instead of counting each once. */
+    std::atomic<bool> g_bDebugLoudnessWeighting{ false };
+#endif
 }
+
+#ifdef SPATIAL_CLUSTERING_DEBUG
+void SetSpatialClusteringDebugObserver(SpatialClusteringDebugObserver in_pObserver, void* in_pCookie)
+{
+    g_debugObserver.store(nullptr);
+    g_pDebugCookie.store(in_pCookie);
+    g_debugObserver.store(in_pObserver);
+}
+
+void SetSpatialClusteringDebugLoudnessWeighting(bool in_bLoudnessWeighting)
+{
+    g_bDebugLoudnessWeighting.store(in_bLoudnessWeighting);
+}
+#endif
 
 void SpatialClusteringAllocator::Init(AK::IAkPluginMemAlloc* in_pAllocator)
 {
@@ -373,6 +404,9 @@ void SpatialClusteringFX::Execute(const AkAudioObjects& in_objects, const AkAudi
         ? in_objects.ppObjectBuffers[0]->MaxFrames()
         : m_pContext->GlobalContext()->GetMaxBufferLength();
     UpdateClusterParams(uMaxFrames);
+#ifdef SPATIAL_CLUSTERING_DEBUG
+    m_clusterParams.loudnessWeighting = g_bDebugLoudnessWeighting.load();
+#endif
 
     if (!PrepareInputs(in_objects) || !m_engine.Update(m_inputs.Data(), in_objects.uNumObjects, m_clusterParams))
     {
@@ -383,6 +417,11 @@ void SpatialClusteringFX::Execute(const AkAudioObjects& in_objects, const AkAudi
 
     if (m_engine.IsOverBudget())
         PostRateLimitedMessage(MessageKind_OverBudget, kOverBudgetMessage, AK::Monitor::ErrorLevel_Message);
+
+#ifdef SPATIAL_CLUSTERING_DEBUG
+    if (const SpatialClusteringDebugObserver pObserver = g_debugObserver.load())
+        pObserver(this, m_inputs.Data(), in_objects.uNumObjects, m_engine, g_pDebugCookie.load());
+#endif
 
     const AkUInt32 uCreated = CreateOutputs(in_objects);
 
@@ -456,8 +495,14 @@ void SpatialClusteringFX::UpdateClusterParams(AkUInt16 in_uMaxFrames)
     const AkReal32 fSampleRate = static_cast<AkReal32>(m_uSampleRate > 0 ? m_uSampleRate : 48000);
     const AkReal32 fFrameSeconds = fFrameLength / fSampleRate;
 
-    // The leave ratio (1.5) and loudness weighting (on) keep the ClusterEngine defaults.
+    // The leave ratio (1.5) keeps the ClusterEngine default. Positions count each input once: weighting by
+    // loudness made clusters follow whichever input was loudest in each frame.
+    m_clusterParams.loudnessWeighting = false;
     m_clusterParams.joinAngle = Clamp(rtpc.clusterWidth, 0.f, PARAM_CLUSTER_WIDTH_MAX);
+    m_clusterParams.maxDistance = Clamp(rtpc.maxDistance, 0.f, PARAM_MAX_DISTANCE_MAX);
+    // A time constant of a third of the Smoothing Time fades an input's pull 95% of the way within it.
+    const AkReal32 fSmoothingSeconds = Clamp(rtpc.smoothingTime, 0.f, PARAM_SMOOTHING_TIME_MAX) * 0.001f;
+    m_clusterParams.positionSmoothing = fSmoothingSeconds > 0.f ? std::exp(-3.f * fFrameSeconds / fSmoothingSeconds) : 0.f;
     m_clusterParams.dwellFrames = MillisecondsToFrames(Clamp(rtpc.holdTime, 0.f, PARAM_HOLD_TIME_MAX), fFrameSeconds);
     const AkUInt32 uCrossfadeFrames = MillisecondsToFrames(Clamp(rtpc.crossfadeTime, 0.f, PARAM_CROSSFADE_TIME_MAX), fFrameSeconds);
     m_clusterParams.crossfadeFrames = uCrossfadeFrames > 0 ? uCrossfadeFrames : 1;
@@ -783,11 +828,13 @@ void SpatialClusteringFX::ProcessClusters(const AkAudioObjects& in_objects)
         AkAudioObject* pOutObject = m_outputObjects[uOutput];
         const AkAudioObject* pRepresentative = in_objects.ppObjects[info.representative];
         pOutObject->positioning = pRepresentative->positioning;
+        // The cluster position also applies to a single input, which is where it is once the pull of
+        // inputs that left has faded, so that a cluster left with one input glides instead of jumping.
+        Ak3dData& threeD = pOutObject->positioning.threeD;
+        threeD.xform.SetPosition(info.position.x, info.position.y, info.position.z);
         if (info.memberCount > 1)
         {
-            Ak3dData& threeD = pOutObject->positioning.threeD;
             pOutObject->positioning.behavioral.spatMode = AK_SpatializationMode_PositionOnly;
-            threeD.xform.SetPosition(info.position.x, info.position.y, info.position.z);
             threeD.xform.SetOrientation(
                 AK_DEFAULT_LISTENER_FRONT_X, AK_DEFAULT_LISTENER_FRONT_Y, AK_DEFAULT_LISTENER_FRONT_Z,
                 AK_DEFAULT_TOP_X, AK_DEFAULT_TOP_Y, AK_DEFAULT_TOP_Z);

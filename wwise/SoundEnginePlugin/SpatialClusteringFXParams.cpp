@@ -34,7 +34,7 @@ the specific language governing permissions and limitations under the License.
 namespace
 {
     /** @brief Default values of the parameters that RTPCs can drive. */
-    const SpatialClusteringRTPCParams kDefaultRTPCParams = { 15.f, 0, 100, 0.f, 200.f, 50.f, 0.f, 1.f };
+    const SpatialClusteringRTPCParams kDefaultRTPCParams = { 10.f, 0, 100, 0.f, 200.f, 50.f, 0.f, 1.f, 0.f, 250.f };
 
     /** @brief Returns true if every real parameter is a finite number. */
     bool AreFinite(const SpatialClusteringRTPCParams& in_params)
@@ -44,7 +44,9 @@ namespace
             && std::isfinite(in_params.holdTime)
             && std::isfinite(in_params.crossfadeTime)
             && std::isfinite(in_params.distanceSensitivity)
-            && std::isfinite(in_params.clusterSpread);
+            && std::isfinite(in_params.clusterSpread)
+            && std::isfinite(in_params.maxDistance)
+            && std::isfinite(in_params.smoothingTime);
     }
 
     /** @brief Reads a value sent as a float and returns false if it is missing or not finite. */
@@ -113,13 +115,15 @@ AKRESULT SpatialClusteringFXParams::Term(AK::IAkPluginMemAlloc* in_pAllocator)
 
 AKRESULT SpatialClusteringFXParams::SetParamsBlock(const void* in_pParamsBlock, AkUInt32 in_ulBlockSize)
 {
-    if (in_pParamsBlock == nullptr || in_ulBlockSize != PARAMS_BLOCK_SIZE)
+    // Banks from 3.0.0 end before Max Distance and Smoothing Time, which then keep their defaults.
+    const bool bHasSmoothing = in_ulBlockSize == PARAMS_BLOCK_SIZE;
+    if (in_pParamsBlock == nullptr || (!bHasSmoothing && in_ulBlockSize != PARAMS_BLOCK_SIZE_3_0))
         return AK_InvalidParameter;
 
     AKRESULT eResult = AK_Success;
     AkUInt8* pParamsBlock = (AkUInt8*)in_pParamsBlock;
 
-    SpatialClusteringRTPCParams rtpc;
+    SpatialClusteringRTPCParams rtpc = kDefaultRTPCParams;
     rtpc.clusterWidth = READBANKDATA(AkReal32, pParamsBlock, in_ulBlockSize);
     rtpc.objectLimit = READBANKDATA(AkInt32, pParamsBlock, in_ulBlockSize);
     rtpc.priorityThreshold = READBANKDATA(AkInt32, pParamsBlock, in_ulBlockSize);
@@ -128,6 +132,11 @@ AKRESULT SpatialClusteringFXParams::SetParamsBlock(const void* in_pParamsBlock, 
     rtpc.crossfadeTime = READBANKDATA(AkReal32, pParamsBlock, in_ulBlockSize);
     rtpc.distanceSensitivity = READBANKDATA(AkReal32, pParamsBlock, in_ulBlockSize);
     rtpc.clusterSpread = READBANKDATA(AkReal32, pParamsBlock, in_ulBlockSize);
+    if (bHasSmoothing)
+    {
+        rtpc.maxDistance = READBANKDATA(AkReal32, pParamsBlock, in_ulBlockSize);
+        rtpc.smoothingTime = READBANKDATA(AkReal32, pParamsBlock, in_ulBlockSize);
+    }
     CHECKBANKDATASIZE(in_ulBlockSize, eResult);
 
     if (!AreFinite(rtpc))
@@ -185,6 +194,16 @@ AKRESULT SpatialClusteringFXParams::SetParam(AkPluginParamID in_paramID, const v
         if (!ReadReal(in_pValue, in_ulParamSize, value))
             return AK_InvalidParameter;
         RTPC.clusterSpread = value;
+        break;
+    case PARAM_MAX_DISTANCE_ID:
+        if (!ReadReal(in_pValue, in_ulParamSize, value))
+            return AK_InvalidParameter;
+        RTPC.maxDistance = value;
+        break;
+    case PARAM_SMOOTHING_TIME_ID:
+        if (!ReadReal(in_pValue, in_ulParamSize, value))
+            return AK_InvalidParameter;
+        RTPC.smoothingTime = value;
         break;
     default:
         return AK_InvalidParameter;

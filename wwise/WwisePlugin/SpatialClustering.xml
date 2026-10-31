@@ -44,13 +44,13 @@ for the documentation about the plugin xml format
       <!-- Largest angle from the listener between an input and a cluster for the input to join the cluster. -->
       <Property Name="CCP:clusterWidth" DocId="clusterWidth" Type="Real32" SupportRTPCType="Exclusive" DisplayName="Cluster Width (degrees)" DisplayGroup="Clustering">
         <UserInterface Step="0.5" Fine="0.1" Decimals="1" />
-        <DefaultValue>15</DefaultValue>
+        <DefaultValue>10</DefaultValue>
         <AudioEnginePropertyID>0</AudioEnginePropertyID>
         <Restrictions>
           <ValueRestriction>
             <Range Type="Real32">
               <Min>0</Min>
-              <Max>180</Max>
+              <Max>15</Max>
             </Range>
           </ValueRestriction>
         </Restrictions>
@@ -149,6 +149,34 @@ for the documentation about the plugin xml format
             <Range Type="Real32">
               <Min>0</Min>
               <Max>1</Max>
+            </Range>
+          </ValueRestriction>
+        </Restrictions>
+      </Property>
+      <!-- Largest distance in game units between an input and a cluster for the input to join it, where 0 means no limit. -->
+      <Property Name="CCP:maxDistance" DocId="maxDistance" Type="Real32" SupportRTPCType="Exclusive" DisplayName="Max Distance (game units, 0 = no limit)" DisplayGroup="Clustering">
+        <UserInterface Step="10" Fine="1" Decimals="0" UIMax="10000" />
+        <DefaultValue>0</DefaultValue>
+        <AudioEnginePropertyID>8</AudioEnginePropertyID>
+        <Restrictions>
+          <ValueRestriction>
+            <Range Type="Real32">
+              <Min>0</Min>
+              <Max>1000000</Max>
+            </Range>
+          </ValueRestriction>
+        </Restrictions>
+      </Property>
+      <!-- Time over which an input's pull on its cluster's position fades in when it starts and fades out when it stops or moves. -->
+      <Property Name="CCP:smoothingTime" DocId="smoothingTime" Type="Real32" SupportRTPCType="Exclusive" DisplayName="Smoothing Time (ms)" DisplayGroup="Advanced">
+        <UserInterface Step="10" Fine="1" Decimals="0" />
+        <DefaultValue>250</DefaultValue>
+        <AudioEnginePropertyID>9</AudioEnginePropertyID>
+        <Restrictions>
+          <ValueRestriction>
+            <Range Type="Real32">
+              <Min>0</Min>
+              <Max>2000</Max>
             </Range>
           </ValueRestriction>
         </Restrictions>
