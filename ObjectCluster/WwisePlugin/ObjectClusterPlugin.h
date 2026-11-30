@@ -26,6 +26,7 @@ the specific language governing permissions and limitations under the License.
 
 #pragma once
 
+#include <afxwin.h>
 #include <AK/Wwise/Plugin.h>
 
 /// See https://www.audiokinetic.com/library/edge/?source=SDK&id=plugin__dll.html
