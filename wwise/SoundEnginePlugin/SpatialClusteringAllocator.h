@@ -20,21 +20,15 @@
 
 #include <AK/SoundEngine/Common/IAkPlugin.h>
 
-/// Cluster engine allocator that allocates through the Wwise plug-in allocator.
+/// Lets the cluster engine allocate through the Wwise plug-in allocator.
 class SpatialClusteringAllocator final : public ClusterAllocator
 {
 public:
     SpatialClusteringAllocator();
-
-    /// Sets the Wwise plug-in allocator to allocate through.
     void Init(AK::IAkPluginMemAlloc* in_pAllocator);
-
-    /// Allocates a block of memory, or returns nullptr.
     void* Alloc(size_t in_size) override;
-
-    /// Frees a block returned by Alloc.
     void Free(void* in_pBlock) override;
 
 private:
-    AK::IAkPluginMemAlloc* m_pAllocator; ///< Wwise plug-in allocator.
+    AK::IAkPluginMemAlloc* m_pAllocator;
 };

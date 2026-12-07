@@ -20,36 +20,29 @@
 #include "ClusterEngineSettings.h"
 #include "ClusterStore.h"
 
-/// Brings the engine's slots up to date with the inputs of a frame: matches inputs to slots by key,
-/// releases the slots of inputs that are gone, reads positions and advances crossfades.
+/// Matches a frame's inputs to slots by key, reads their positions and advances crossfades.
 class ClusterInputMapper
 {
 public:
     ClusterInputMapper(ClusterStore& in_store, ClusterPlacement& in_placement);
 
-    /// Matches inputs to slots, releases missing inputs and lists the inputs that need a cluster.
-    /// When a key appears twice in one frame, the first input wins.
+    /// Releases inputs that are gone and lists those that need a cluster. If a key appears twice, the first input wins.
     void MapInputs(const ClusterInput* in_pInputs, uint32_t in_numInputs);
 
-    /// Reads position and exclusion state of every input.
     void UpdateSlots(const ClusterInput* in_pInputs, const ClusterEngineSettings& in_settings);
-
-    /// Advances every crossfade by one frame and drops finished sources.
     void AdvanceFades(const ClusterEngineSettings& in_settings);
 
 private:
-    /// Adds an input to the list of inputs that need a cluster.
     void AddPending(uint64_t in_key, uint32_t in_inputIndex);
 
-    /// Creates slots for new pending inputs and turns the pending list into slot indices.
+    /// Creates slots for new inputs and turns the pending list into slot indices.
     void AssignPendingSlots(const ClusterInput* in_pInputs);
 
-    /// Fills a new slot from an input.
     void InitSlot(uint32_t in_slot, uint32_t in_inputIndex, const ClusterInput& in_input);
 
-    /// Sets direction and range of a slot from an input position and returns the range in double precision.
+    /// Returns the range in double precision.
     static double ReadPosition(ClusterSlot& io_slot, const ClusterVec3& in_position, const ClusterEngineSettings& in_settings);
 
-    ClusterStore& m_store;           ///< Engine state.
-    ClusterPlacement& m_placement;   ///< Moves inputs between clusters.
+    ClusterStore& m_store;
+    ClusterPlacement& m_placement;
 };

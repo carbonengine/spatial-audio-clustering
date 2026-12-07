@@ -22,15 +22,11 @@
 class ClusterMixer
 {
 public:
-    /// Adds one channel to another with a gain that goes linearly from in_gainStart at the first frame
-    /// towards in_gainEnd, which it would reach one frame after the last. Constant gains, which is what
-    /// every input that is not crossfading has, take a shorter path with the same result.
+    /// Adds one channel to another with a gain that ramps linearly from in_gainStart towards in_gainEnd.
+    /// A constant gain takes a shorter path with the same result.
     static void MixRamp(const float* in_pInput, float* io_pOutput, uint32_t in_frames, float in_gainStart, float in_gainEnd);
 
 private:
-    /// Adds one channel to another.
     static void Add(const float* in_pInput, float* io_pOutput, uint32_t in_frames);
-
-    /// Adds one channel to another with a constant gain.
     static void AddScaled(const float* in_pInput, float* io_pOutput, uint32_t in_frames, float in_gain);
 };

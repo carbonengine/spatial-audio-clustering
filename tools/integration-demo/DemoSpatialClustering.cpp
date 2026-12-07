@@ -71,50 +71,41 @@ namespace
     constexpr double kPi = 3.14159265358979323846;
     constexpr double kDegreesPerRadian = 180.0 / kPi;
 
-    /** @brief Game object ID of the first emitter; the others follow. */
     constexpr AkGameObjectID kFirstEmitterId = 3000;
 
-    /** @brief Seconds of frames that the live metrics cover. */
     constexpr double kLiveWindowSeconds = 5.0;
 
-    /** @brief Seconds between two updates of the live metrics. */
     constexpr double kLiveMetricsInterval = 0.5;
 
-    /** @brief Seconds of trail drawn behind each cluster. */
     constexpr double kTrailSeconds = 1.5;
 
-    /** @brief Half length in seconds of the moving average that wobble is measured against. */
+    /// Half length of the moving average that wobble is measured against.
     constexpr double kWobbleHalfWindowSeconds = 0.25;
 
-    /** @brief Length in seconds of the blocks over which back-and-forth motion is measured. */
+    /// Length of the blocks over which back-and-forth motion is measured.
     constexpr double kBlockSeconds = 1.0;
 
-    /** @brief Distance in metres where the log scale of the view bends. */
+    /// Distance in metres where the log scale of the view bends.
     constexpr double kViewKnee = 100.0;
 
-    /** @brief Largest distance in metres the view shows. */
     constexpr double kViewMaxDistance = 25000.0;
 
-    /** @brief Largest number of observed frames waiting for the game thread. */
     constexpr size_t kMaxQueuedFrames = 512;
 
-    /** @brief Autorun: seconds of silence between runs, so that the plug-in forgets the previous run. */
+    /// Silence between autorun runs, so the plug-in forgets the previous run.
     constexpr double kAutorunGapSeconds = 0.6;
 
-    /** @brief Autorun: seconds a scenario plays before it is measured. */
     constexpr double kAutorunWarmupSeconds = 1.0;
 
-    /** @brief Autorun: seconds a scenario is measured. */
     constexpr double kAutorunMeasureSeconds = 8.0;
 
-    /** @brief Name of the environment variable that holds the autorun output folder. */
     const char kAutorunVariable[] = "SPATIAL_CLUSTERING_DEMO_AUTORUN";
 
     // -----------------------------------------------------------------------------------------
     // Vectors
     // -----------------------------------------------------------------------------------------
 
-    /** @brief Position in metres relative to the listener: X right, Y up, Z front. */
+    /// Metres relative to the listener: X right, Y up, Z front.
     struct Vec3
     {
         double x;
@@ -133,20 +124,17 @@ namespace
         return length > 1e-9 ? Scale(in_v, 1.0 / length) : Vec3{ 0.0, 0.0, 1.0 };
     }
 
-    /** @brief Returns the angle in degrees between the directions of two vectors. */
     double AngleBetween(const Vec3& in_a, const Vec3& in_b)
     {
         const double dot = Dot(Normalize(in_a), Normalize(in_b));
         return std::acos(std::max(-1.0, std::min(1.0, dot))) * kDegreesPerRadian;
     }
 
-    /** @brief Returns the azimuth in degrees, 0 in front and positive to the right. */
+    /// Degrees: 0 in front, positive to the right.
     double Azimuth(const Vec3& in_v) { return std::atan2(in_v.x, in_v.z) * kDegreesPerRadian; }
 
-    /** @brief Returns the elevation in degrees. */
     double Elevation(const Vec3& in_v) { return std::atan2(in_v.y, std::sqrt(in_v.x * in_v.x + in_v.z * in_v.z)) * kDegreesPerRadian; }
 
-    /** @brief Returns the point at a distance, azimuth and elevation in degrees. */
     Vec3 FromSpherical(double in_range, double in_azimuth, double in_elevation)
     {
         const double azimuth = in_azimuth / kDegreesPerRadian;
@@ -158,41 +146,39 @@ namespace
     // Scenarios
     // -----------------------------------------------------------------------------------------
 
-    /** @brief How a ship moves. */
     enum class Path
     {
         Orbit,   ///< Circles the listener's vertical axis at a fixed distance.
         PingPong ///< Moves from one point to another and back.
     };
 
-    /** @brief A ship or other emitter group whose voices would ideally share one cluster. */
+    /// A ship or other emitter group whose voices would ideally share one cluster.
     struct ShipDef
     {
-        std::string name;              ///< Name shown in the view.
-        Path path = Path::Orbit;       ///< Motion.
-        double range = 0.0;            ///< Orbit distance in metres.
-        double azimuth = 0.0;          ///< Orbit azimuth at time zero in degrees.
-        double elevation = 0.0;        ///< Orbit elevation in degrees.
-        double degreesPerSecond = 0.0; ///< Orbit speed.
-        Vec3 from{ 0.0, 0.0, 0.0 };    ///< Ping-pong start.
-        Vec3 to{ 0.0, 0.0, 0.0 };      ///< Ping-pong end.
-        double period = 1.0;           ///< Seconds of one ping-pong there and back.
-        double size = 0.0;             ///< Width in metres over which the emitters are spread.
-        double minOffset = 0.0;        ///< Smallest distance in metres of an emitter from the ship centre.
-        int turrets = 0;               ///< Number of turrets.
-        int engines = 0;               ///< Number of engine loops.
+        std::string name;
+        Path path = Path::Orbit;
+        double range = 0.0;                          ///< Orbit distance in metres.
+        double azimuth = 0.0;                        ///< Orbit azimuth at time zero in degrees.
+        double elevation = 0.0;                      ///< Orbit elevation in degrees.
+        double degreesPerSecond = 0.0;
+        Vec3 from{ 0.0, 0.0, 0.0 };                  ///< Ping-pong start.
+        Vec3 to{ 0.0, 0.0, 0.0 };                    ///< Ping-pong end.
+        double period = 1.0;                         ///< Seconds of one ping-pong there and back.
+        double size = 0.0;                           ///< Width in metres over which the emitters are spread.
+        double minOffset = 0.0;                      ///< Smallest distance in metres of an emitter from the ship centre.
+        int turrets = 0;
+        int engines = 0;
         AkUniqueID shotEvent = AK_INVALID_UNIQUE_ID; ///< Event a turret posts for each shot.
-        double intervalMin = 1.0;      ///< Shortest time between two shots of a turret.
-        double intervalMax = 2.0;      ///< Longest time between two shots of a turret.
-        bool whine = false;            ///< Plays one loud loop at the ship centre, like a drone or missile.
+        double intervalMin = 1.0;                    ///< Shortest time between two shots of a turret.
+        double intervalMax = 2.0;                    ///< Longest time between two shots of a turret.
+        bool whine = false;                          ///< Plays one loud loop at the ship centre, like a drone or missile.
     };
 
-    /** @brief A set of ships to fly. */
     struct ScenarioDef
     {
-        const char* key;          ///< Short name used in autorun file names.
-        const char* name;         ///< Name shown in the toggle.
-        const char* description;  ///< One line description.
+        const char* key; ///< Short name used in autorun file names.
+        const char* name;
+        const char* description;
         std::vector<ShipDef> ships;
     };
 
@@ -277,7 +263,6 @@ namespace
         return scenarios;
     }
 
-    /** @brief Returns where a ship is at a time. */
     Vec3 ShipCentre(const ShipDef& in_ship, double in_time)
     {
         if (in_ship.path == Path::Orbit)
@@ -288,17 +273,16 @@ namespace
         return Add(in_ship.from, Scale(Add(in_ship.to, Scale(in_ship.from, -1.0)), t));
     }
 
-    /** @brief One game object of a ship: an engine, a turret or a whine. */
     struct Emitter
     {
-        AkGameObjectID id;      ///< Game object.
-        int ship;               ///< Index of the ship.
-        Vec3 offset;            ///< Offset from the ship centre.
-        Vec3 position;          ///< Position in the last update.
-        AkUniqueID shotEvent;   ///< Shot event, or AK_INVALID_UNIQUE_ID for loops.
-        double intervalMin;     ///< Shortest time between shots.
-        double intervalMax;     ///< Longest time between shots.
-        double nextShot;        ///< Scenario time of the next shot.
+        AkGameObjectID id;
+        int ship;
+        Vec3 offset;          ///< Offset from the ship centre.
+        Vec3 position;        ///< Position in the last update.
+        AkUniqueID shotEvent; ///< Shot event, or AK_INVALID_UNIQUE_ID for loops.
+        double intervalMin;   ///< Shortest time between shots.
+        double intervalMax;   ///< Longest time between shots.
+        double nextShot;      ///< Scenario time of the next shot.
     };
 
     // -----------------------------------------------------------------------------------------
@@ -338,7 +322,6 @@ namespace
         std::vector<ObservedLink> links;
     };
 
-    /** @brief Frames handed from the audio thread to the game thread. */
     struct ObserverQueue
     {
         std::mutex mutex;
@@ -346,10 +329,10 @@ namespace
         AkUInt32 dropped = 0;
     };
 
-    /** @brief Global, so it outlives the page for a call that is still running when the observer is removed. */
+    /// Global, so it outlives the page for a call still running when the observer is removed.
     ObserverQueue g_observerQueue;
 
-    /** @brief Copies the plug-in's frame. Runs on the audio thread; it allocates, which is fine for a debug page. */
+    /// Runs on the audio thread. It allocates, which is fine for a debug page.
     void ObserveFrame(const void*, const ClusterInput* in_pInputs, AkUInt32 in_uNumInputs, const ClusterEngine& in_engine, void* in_pCookie)
     {
         ObservedFrame frame;
@@ -390,50 +373,49 @@ namespace
 
     struct ClusterRecord
     {
-        int track;           ///< Track that follows the cluster across frames.
-        Vec3 position;       ///< Output position.
-        float radius;        ///< Angular radius in degrees.
-        AkUInt32 members;    ///< Contributing inputs, fading ones included.
-        int dominantShip;    ///< Ship with the most inputs at home in the cluster, or -1.
-        int shipCount;       ///< Ships with inputs at home in the cluster.
+        int track;        ///< Track that follows the cluster across frames.
+        Vec3 position;
+        float radius;     ///< Angular radius in degrees.
+        AkUInt32 members; ///< Contributing inputs, fading ones included.
+        int dominantShip; ///< Ship with the most inputs at home in the cluster, or -1.
+        int shipCount;    ///< Ships with inputs at home in the cluster.
     };
 
     struct InputRecord
     {
-        AkUInt64 key;        ///< Audio object key.
-        int ship;            ///< Ship of the nearest emitter.
-        Vec3 position;       ///< Position.
-        int cluster;         ///< Cluster the input contributes most to, or -1.
-        float gain;          ///< Gain in that cluster.
-        int fadeCluster;     ///< Second cluster while the input fades between two, or -1.
-        float fadeGain;      ///< Gain in the second cluster.
+        AkUInt64 key;
+        int ship;        ///< Ship of the nearest emitter.
+        Vec3 position;
+        int cluster;     ///< Cluster the input contributes most to, or -1.
+        float gain;      ///< Gain in that cluster.
+        int fadeCluster; ///< Second cluster while the input fades between two, or -1.
+        float fadeGain;  ///< Gain in the second cluster.
     };
 
     struct FrameRecord
     {
-        double time;                         ///< Scenario time when the frame was read.
+        double time;                      ///< Scenario time when the frame was read.
         std::vector<ClusterRecord> clusters;
         std::vector<InputRecord> inputs;
-        std::vector<int> clustersPerShip;    ///< Clusters holding each ship's inputs, 0 for a silent ship.
-        std::vector<Vec3> shipCentres;       ///< Where each ship really is.
+        std::vector<int> clustersPerShip; ///< Clusters holding each ship's inputs, 0 for a silent ship.
+        std::vector<Vec3> shipCentres;    ///< Where each ship really is.
     };
 
-    /** @brief Metrics over a series of frames. */
     struct Metrics
     {
         size_t frames = 0;
-        double inputs = 0.0;           ///< Mean inputs per frame.
-        double outputsMean = 0.0;      ///< Mean clusters per frame.
-        AkUInt32 outputsMax = 0;       ///< Most clusters in a frame.
-        double wobbleRms = 0.0;        ///< RMS angle in degrees between a cluster and its own 0.5 s moving average.
-        double backForth = 0.0;        ///< Degrees per second that a cluster moves and undoes within 1 s blocks.
-        double stepP99 = 0.0;          ///< 99th percentile of the angle a cluster moves in one frame.
-        double stepMax = 0.0;          ///< Largest angle a cluster moves in one frame.
-        double mixedPercent = 0.0;     ///< Share of multi-input cluster frames that hold several ships.
-        double clustersPerShip = 0.0;  ///< Mean clusters a ship's inputs are spread over.
-        double offsetMean = 0.0;       ///< Mean angle between a cluster and the centre of its dominant ship.
-        double offsetP95 = 0.0;        ///< 95th percentile of that angle.
-        double movesPerSecond = 0.0;   ///< Inputs that change cluster per second.
+        double inputs = 0.0;          ///< Mean inputs per frame.
+        double outputsMean = 0.0;     ///< Mean clusters per frame.
+        AkUInt32 outputsMax = 0;      ///< Most clusters in a frame.
+        double wobbleRms = 0.0;       ///< RMS angle in degrees between a cluster and its own 0.5 s moving average.
+        double backForth = 0.0;       ///< Degrees per second that a cluster moves and undoes within 1 s blocks.
+        double stepP99 = 0.0;         ///< 99th percentile of the angle a cluster moves in one frame.
+        double stepMax = 0.0;         ///< Largest angle a cluster moves in one frame.
+        double mixedPercent = 0.0;    ///< Share of multi-input cluster frames that hold several ships.
+        double clustersPerShip = 0.0; ///< Mean clusters a ship's inputs are spread over.
+        double offsetMean = 0.0;      ///< Mean angle between a cluster and the centre of its dominant ship.
+        double offsetP95 = 0.0;       ///< 95th percentile of that angle.
+        double movesPerSecond = 0.0;  ///< Inputs that change cluster per second.
     };
 
     double Percentile(std::vector<double>& io_values, double in_fraction)
@@ -602,7 +584,7 @@ namespace
         return Color{ in_color.r * in_amount, in_color.g * in_amount, in_color.b * in_amount };
     }
 
-    /** @brief Lines the page may still draw in this frame. The demo's renderer holds about 1600 lines a frame, and the page leaves room for the menu's own. */
+    /// The demo's renderer holds about 1600 lines a frame; this leaves room for the menu's own.
     constexpr int kMaxLinesPerFrame = 1400;
     int g_iLineBudget = 0;
 
@@ -630,7 +612,7 @@ namespace
         }
     }
 
-    /** @brief Maps listener-relative positions to the screen: front is up, distance on a log scale. */
+    /// Maps listener-relative positions to the screen: front is up, distance on a log scale.
     struct View
     {
         double centreX = 0.0;
@@ -651,11 +633,10 @@ namespace
         }
     };
 
-    /** @brief Plug-in settings the page drives through RTPCs. */
     struct ClusterSettings
     {
         const char* key;            ///< Short name for autorun file names.
-        const char* name;           ///< Name shown in the preset toggle.
+        const char* name;
         double clusterWidth;        ///< Degrees.
         double maxDistance;         ///< Metres; 0 means no limit.
         double smoothingTime;       ///< Milliseconds.
@@ -663,13 +644,12 @@ namespace
         double holdTime;            ///< Milliseconds.
     };
 
-    /** @brief The plug-in tuned for EVE, and its defaults. */
     const ClusterSettings kPresets[] = {
         { "eve", "Tuned for EVE", 10.0, 1000.0, 250.0, 0.0, 200.0 },
         { "defaults", "Plug-in defaults", 10.0, 0.0, 250.0, 0.0, 200.0 },
     };
 
-    /** @brief Settings every scenario runs with in autorun: the defaults, the EVE tuning, and variations of it. */
+    /// What every scenario runs with in autorun.
     const ClusterSettings kAutorunSettings[] = {
         kPresets[1],
         kPresets[0],
@@ -678,7 +658,6 @@ namespace
         { "eve-nosmoothing", "EVE without smoothing", 10.0, 1000.0, 0.0, 0.0, 200.0 },
     };
 
-    /** @brief One run of the autorun sequence. */
     struct AutorunRun
     {
         size_t scenario;
@@ -705,23 +684,18 @@ namespace
     // Browser viewer
     // -----------------------------------------------------------------------------------------
 
-    /** @brief Port of the browser viewer, unless SPATIAL_CLUSTERING_DEMO_PORT sets another. */
     constexpr unsigned short kDefaultViewerPort = 8765;
 
-    /** @brief Seconds between two frames sent to the browser viewer. */
     constexpr double kViewerFrameInterval = 1.0 / 30.0;
 
-    /**
-     * @brief HTTP server on 127.0.0.1 for the browser viewer.
-     * @details One thread serves the page, streams the latest frame to every connected browser as
-     * server-sent events, and queues the commands that browsers post for the game thread.
-     */
+    /// HTTP server on 127.0.0.1 for the browser viewer. One thread serves the page, streams the latest
+    /// frame as server-sent events and queues the commands browsers post for the game thread.
     class ViewerServer
     {
     public:
         ~ViewerServer() { Stop(); }
 
-        /** @brief Starts serving the page at a path on a port, and returns false if the port cannot be opened. */
+        /// Returns false if the port cannot be opened.
         bool Start(unsigned short in_port, const std::string& in_pagePath)
         {
             if (m_thread.joinable())
@@ -749,7 +723,6 @@ namespace
             return true;
         }
 
-        /** @brief Stops the server and closes every connection. */
         void Stop()
         {
             if (!m_thread.joinable())
@@ -761,7 +734,6 @@ namespace
             WSACleanup();
         }
 
-        /** @brief Replaces the frame sent to browsers. */
         void Publish(std::string&& in_json)
         {
             std::lock_guard<std::mutex> lock(m_mutex);
@@ -769,7 +741,6 @@ namespace
             ++m_version;
         }
 
-        /** @brief Moves the commands that browsers posted since the last call. */
         void TakeCommands(std::vector<std::string>& out_commands)
         {
             std::lock_guard<std::mutex> lock(m_mutex);
@@ -807,7 +778,7 @@ namespace
             return SendAll(in_socket, response);
         }
 
-        /** @brief Answers a complete request, and returns false when the connection should close. */
+        /// Returns false when the connection should close.
         bool Handle(Client& io_client)
         {
             const size_t headerEnd = io_client.request.find("\r\n\r\n");
@@ -960,10 +931,9 @@ namespace
         std::vector<std::string> m_commands;
     };
 
-    /** @brief The viewer server, global like the observer queue so that its thread never outlives what it reads. */
+    /// Global like the observer queue, so its thread never outlives what it reads.
     ViewerServer g_viewerServer;
 
-    /** @brief Returns the port of the browser viewer. */
     unsigned short GetViewerPort()
     {
         char buffer[16] = {};
@@ -972,7 +942,6 @@ namespace
         return port > 0 && port < 65536 ? static_cast<unsigned short>(port) : kDefaultViewerPort;
     }
 
-    /** @brief Returns the viewer page next to this source file in the repository. */
     std::string GetViewerPagePath()
     {
         const std::string source = __FILE__;
@@ -980,10 +949,9 @@ namespace
         return (slash == std::string::npos ? std::string(".") : source.substr(0, slash)) + "\\viewer\\index.html";
     }
 
-    /** @brief File the crash report goes to; empty until the page installs the handler. */
     char g_szCrashReportPath[MAX_PATH] = {};
 
-    /** @brief Writes the faulting thread's stack with symbols, so that a crash during an unattended run can be traced. */
+    /// Writes the faulting thread's stack with symbols, so a crash in an unattended run can be traced.
     LONG WINAPI WriteCrashReport(EXCEPTION_POINTERS* in_pException)
     {
         FILE* pFile = nullptr;
@@ -1038,9 +1006,9 @@ namespace
 struct SpatialClusteringDemoState
 {
     std::vector<ScenarioDef> scenarios = MakeScenarios();
-    size_t scenario = 0;                  ///< Index of the running scenario.
-    bool playing = false;                 ///< True while the scenario's game objects exist.
-    double time = 0.0;                    ///< Scenario time in seconds.
+    size_t scenario = 0;                                             ///< Index of the running scenario.
+    bool playing = false;                                            ///< True while the scenario's game objects exist.
+    double time = 0.0;                                               ///< Scenario time in seconds.
     std::vector<Emitter> emitters;
     std::vector<std::pair<AkGameObjectID, AkUniqueID>> pendingLoops; ///< Loops to post once the emitters have positions.
     std::vector<Vec3> shipCentres;
@@ -1058,16 +1026,16 @@ struct SpatialClusteringDemoState
 
     double frameSeconds = 1024.0 / 48000.0;
     std::chrono::steady_clock::time_point lastUpdate;
-    double viewerClock = 0.0;             ///< Seconds since the page opened, for pacing the browser viewer.
-    double lastViewerFrame = -1.0;        ///< viewerClock when the browser viewer last got a frame.
-    std::string viewerStatus;             ///< Where the browser viewer is, or why it could not start.
+    double viewerClock = 0.0;      ///< Seconds since the page opened, for pacing the browser viewer.
+    double lastViewerFrame = -1.0; ///< viewerClock when the browser viewer last got a frame.
+    std::string viewerStatus;      ///< Where the browser viewer is, or why it could not start.
 
     std::unordered_map<AkUInt32, int> clusterTracks; ///< Track of each live engine cluster ID.
     int nextTrack = 0;
-    std::deque<FrameRecord> history;      ///< Recent frames, or all frames of an autorun measurement.
+    std::deque<FrameRecord> history;                 ///< Recent frames, or all frames of an autorun measurement.
     AkUInt32 droppedFrames = 0;
 
-    Metrics live;                         ///< Metrics over the last kLiveWindowSeconds.
+    Metrics live; ///< Metrics over the last kLiveWindowSeconds.
     double liveMetricsTime = -1.0;
 
     // Autorun.
@@ -1094,7 +1062,6 @@ namespace
         AK::SoundEngine::SetRTPCValue(AK::GAME_PARAMETERS::SC_HOLDTIME, static_cast<AkRtpcValue>(settings.holdTime));
     }
 
-    /** @brief Moves the scenario toggle and the sliders to the current settings. */
     void SyncControls(const SpatialClusteringDemoState& in_state)
     {
         const ClusterSettings& settings = in_state.settings;
@@ -1231,7 +1198,8 @@ namespace
         }
     }
 
-    /** @brief Returns the ship whose emitter is nearest to a position. The plug-in sees positions a frame or two late, which is far less than the distance between ships. */
+    /// Ship whose emitter is nearest to a position. The plug-in sees positions a frame or two late, far less
+    /// than the distance between ships.
     int FindShip(const SpatialClusteringDemoState& in_state, const Vec3& in_position)
     {
         int ship = -1;
@@ -1532,7 +1500,6 @@ namespace
         io_json += text;
     }
 
-    /** @brief Builds the frame the browser viewer draws: settings, ships, inputs, clusters and the live metrics. */
     std::string BuildViewerFrame(const SpatialClusteringDemoState& in_state)
     {
         std::string json;
@@ -1612,7 +1579,6 @@ namespace
         return json;
     }
 
-    /** @brief Applies one "name=value" command from the browser viewer. */
     void ApplyViewerCommand(SpatialClusteringDemoState& io_state, const std::string& in_command)
     {
         const size_t equals = in_command.find('=');
@@ -2126,17 +2092,14 @@ void DemoSpatialClustering::OnHoldTimeChanged(void* in_pSender, ControlEvent*)
     ApplyParameters(*m_pState);
 }
 
-/** @brief Creates the page; declared in BaseMenuPage.cpp by tools/integration-demo/setup.py. */
+/// Declared in BaseMenuPage.cpp by tools/integration-demo/setup.py.
 Page* CreateDemoSpatialClustering(Menu* in_pParentMenu)
 {
     return new DemoSpatialClustering(in_pParentMenu);
 }
 
-/** @brief Returns true when SPATIAL_CLUSTERING_DEMO_AUTORUN names an output folder. */
-/**
- * @brief Returns true when the page opens at start: SPATIAL_CLUSTERING_DEMO_AUTORUN names an output folder,
- * or SPATIAL_CLUSTERING_DEMO_OPEN is set to use the page with the browser viewer.
- */
+/// True when the page opens at start: SPATIAL_CLUSTERING_DEMO_AUTORUN names an output folder, or
+/// SPATIAL_CLUSTERING_DEMO_OPEN is set.
 bool IsSpatialClusteringDemoAutorun()
 {
     char buffer[8] = {};

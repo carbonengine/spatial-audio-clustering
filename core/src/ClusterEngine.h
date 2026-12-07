@@ -26,62 +26,44 @@
 #include "ClusterTypes.h"
 
 /// Groups input objects into persistent clusters by direction from the listener.
-///
-/// This class is the entry point of the engine. It owns the state and runs the steps of an update in
-/// order and writes the result; the steps live in their own classes:
-///
-/// - ClusterStore        memory, slots, clusters and the links between them
-/// - ClusterInputMapper  matches this frame's inputs to slots and reads their positions
-/// - ClusterGeometry     computes the position and radius of each cluster
-/// - ClusterPlacement    puts inputs into clusters and moves them between clusters
-/// - ClusterMerger       merges clusters that stayed close
+/// An update runs these steps in order:
+///   ClusterInputMapper  matches inputs to slots and reads their positions
+///   ClusterGeometry     computes cluster positions
+///   ClusterPlacement    moves inputs that left their cluster and places new ones
+///   ClusterMerger       merges clusters that stayed close
+/// All state lives in ClusterStore.
 class ClusterEngine
 {
 public:
     ClusterEngine();
     ~ClusterEngine();
-
     ClusterEngine(const ClusterEngine&) = delete;
     ClusterEngine& operator=(const ClusterEngine&) = delete;
 
-    /// Sets the allocator and reserves memory for the given number of inputs.
+    /// Reserves memory for in_reserveInputs inputs.
     bool Init(ClusterAllocator* in_pAllocator, uint32_t in_reserveInputs);
 
-    /// Frees all memory.
     void Term();
 
-    /// Forgets all inputs and clusters.
+    /// Forgets all inputs and clusters; keeps the memory.
     void Reset();
 
-    /// Updates the clusters from this frame's inputs and returns false if memory ran out.
+    /// Returns false if memory ran out.
     bool Update(const ClusterInput* in_pInputs, uint32_t in_numInputs, const ClusterParams& in_params);
 
-    /// Returns the number of clusters reported for this frame.
     uint32_t GetClusterCount() const;
-
-    /// Returns a cluster reported for this frame.
     const ClusterInfo& GetCluster(uint32_t in_index) const;
-
-    /// Returns the number of contributions for this frame.
     uint32_t GetContributionCount() const;
-
-    /// Returns a contribution for this frame.
     const ClusterContribution& GetContribution(uint32_t in_index) const;
 
 private:
-    /// Settles the reported position of every cluster by one frame and fills the reported clusters and
-    /// contributions.
     void BuildReport(const ClusterEngineSettings& in_settings);
-
-    /// Fills the report entry of one cluster.
     void WriteInfo(uint32_t in_cluster, ClusterInfo& out_info) const;
-
-    /// Appends the contributions of one cluster, which is reported at the given index.
     void WriteContributions(const ClusterData& in_cluster, uint32_t in_reportIndex);
 
-    ClusterStore m_store;             ///< Memory and state.
-    ClusterGeometry m_geometry;       ///< Cluster positions.
-    ClusterPlacement m_placement;     ///< Places and moves inputs.
-    ClusterInputMapper m_inputMapper; ///< Matches inputs to slots.
-    ClusterMerger m_merger;           ///< Merges of clusters.
+    ClusterStore m_store;
+    ClusterGeometry m_geometry;
+    ClusterPlacement m_placement;
+    ClusterInputMapper m_inputMapper;
+    ClusterMerger m_merger;
 };

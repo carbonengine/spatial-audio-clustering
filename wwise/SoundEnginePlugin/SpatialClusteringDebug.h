@@ -29,11 +29,8 @@
 
 #include <AK/SoundEngine/Common/AkTypes.h>
 
-/**
- * @brief Receives the inputs and the cluster engine report of one frame, for debug views.
- * @details Every Spatial Clustering instance calls it on the audio thread at the end of Execute,
- * after the engine update. The pointers are only valid during the call.
- */
+/// Receives the inputs and the engine report of one frame. Called on the audio thread at the end of
+/// Execute; the pointers are valid only during the call.
 typedef void (*SpatialClusteringDebugObserver)(
     const void* in_pInstance,
     const ClusterInput* in_pInputs,
@@ -41,11 +38,8 @@ typedef void (*SpatialClusteringDebugObserver)(
     const ClusterEngine& in_engine,
     void* in_pCookie);
 
-/**
- * @brief Sets the observer that every Spatial Clustering instance calls, or removes it with nullptr.
- * @details A call that is already running can still use the previous cookie, so keep the cookie
- * alive for one more audio frame after removing the observer.
- */
+/// Sets the observer every instance calls; nullptr removes it. Keep the cookie alive for one more
+/// audio frame after removing it, since a running call can still use it.
 void SetSpatialClusteringDebugObserver(SpatialClusteringDebugObserver in_pObserver, void* in_pCookie);
 
 #endif // SPATIAL_CLUSTERING_DEBUG

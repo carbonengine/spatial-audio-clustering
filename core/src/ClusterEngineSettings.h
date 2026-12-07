@@ -18,25 +18,24 @@
 
 #include "ClusterTypes.h"
 
-/// Parameters of one update, checked and converted for internal use.
+/// ClusterParams checked and converted for internal use.
 struct ClusterEngineSettings
 {
-    /// Converts the public parameters, replacing values that are not finite or out of range.
     explicit ClusterEngineSettings(const ClusterParams& in_params);
 
-    double joinAngle;              ///< Join angle in degrees.
-    double leaveAngle;             ///< Angle in degrees beyond which a home input starts to leave its cluster.
-    double cosJoin;                ///< Cosine of the join angle.
-    double cosLeave;               ///< Cosine of the leave angle.
-    double distanceScale;          ///< Degrees added to the angle per doubling of distance.
-    double nearFieldRadius;        ///< Inputs closer to the listener than this distance are excluded; 0 excludes none.
-    double maxDistance;            ///< Largest distance between an input and a cluster for the input to join it; 0 means no limit.
-    double maxDistanceSq;          ///< Square of maxDistance.
-    double leaveDistanceSq;        ///< Square of the distance beyond which a home input starts to leave its cluster; 0 means no limit.
-    float fadeStep;                ///< Gain change per frame of a crossfade.
-    float positionSmoothing;       ///< Per-frame smoothing coefficient of reported positions; 0 when smoothing is off.
-    double offsetStiffness;        ///< Stiffness per frame of the spring that settles a cluster's reported position after its inputs change.
-    double offsetDecay;            ///< Exponential of minus the stiffness.
-    uint32_t dwellFrames;          ///< Frames a change must last before a home input leaves or two clusters merge.
-    uint32_t excludePriorityAbove; ///< Inputs with a higher priority are excluded.
+    double joinAngle;
+    double leaveAngle;      ///< Beyond this angle a home input starts to leave.
+    double cosJoin;
+    double cosLeave;
+    double distanceScale;   ///< Degrees added to the angle per doubling of distance.
+    double nearFieldRadius;
+    double maxDistance;
+    double maxDistanceSq;
+    double leaveDistanceSq; ///< Beyond this squared distance a home input starts to leave; 0 means no limit.
+    float fadeStep;         ///< Gain change per frame of a crossfade.
+    float positionSmoothing;
+    double offsetStiffness; ///< Per-frame stiffness of the spring that settles the reported position.
+    double offsetDecay;     ///< exp(-offsetStiffness).
+    uint32_t dwellFrames;
+    uint32_t excludePriorityAbove;
 };

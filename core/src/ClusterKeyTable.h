@@ -18,31 +18,28 @@
 
 #include "ClusterState.h"
 
-/// Open addressing hash table from input key to slot index. It does not own its memory.
+/// Open addressing hash table from input key to slot index. Does not own its memory.
 class ClusterKeyTable
 {
 public:
     ClusterKeyTable();
 
-    /// Sets the entry array to use. The capacity must be a power of two, or 0 with no array.
+    /// The capacity must be a power of two, or 0 with no array.
     void SetStorage(ClusterHashEntry* in_pEntries, uint32_t in_capacity);
 
-    /// Empties the table.
     void Clear();
 
-    /// Returns the slot for a key, or kNone.
+    /// Returns kNone if the key is missing.
     uint32_t Find(uint64_t in_key) const;
 
-    /// Adds a key that is not in the table.
+    /// The key must not be in the table.
     void Insert(uint64_t in_key, uint32_t in_slot);
 
-    /// Removes a key and closes the gap it leaves in its probe sequence.
     void Remove(uint64_t in_key);
 
 private:
-    /// Returns the entry a key hashes to.
     uint32_t HomeOf(uint64_t in_key) const;
 
-    ClusterHashEntry* m_pEntries; ///< Entry array.
-    uint32_t m_mask;              ///< Capacity minus one.
+    ClusterHashEntry* m_pEntries;
+    uint32_t m_mask; ///< Capacity minus one.
 };

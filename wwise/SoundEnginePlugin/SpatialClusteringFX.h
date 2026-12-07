@@ -36,188 +36,139 @@ the specific language governing permissions and limitations under the License.
 #include <AK/Tools/Common/AkArray.h>
 #include <AK/Tools/Common/AkMonitorError.h>
 
-/**
- * @class SpatialClusteringFX
- * @brief Audio object clustering effect plugin
- * @details Implements audio object clustering and processing functionality as an out-of-place plugin
- */
+/// Out-of-place object effect: mixes clusterable inputs into cluster outputs and passes the rest through.
 class SpatialClusteringFX
     : public AK::IAkOutOfPlaceObjectPlugin
 {
 public:
-    /** @brief Creates the effect. */
     SpatialClusteringFX();
-
-    /** @brief Destroys the effect. */
     ~SpatialClusteringFX();
-
-    /**
-     * @brief Initializes the plugin
-     * @param in_pAllocator Memory allocator interface
-     * @param in_pContext Plugin context interface
-     * @param in_pParams Plugin parameters
-     * @param io_rFormat Audio format
-     * @return AKRESULT Status code indicating success or failure
-     */
     AKRESULT Init(AK::IAkPluginMemAlloc* in_pAllocator, AK::IAkEffectPluginContext* in_pContext, AK::IAkPluginParam* in_pParams, AkAudioFormat& io_rFormat) override;
-
-    /**
-     * @brief Terminates the plugin and releases resources
-     * @param in_pAllocator Memory allocator interface
-     * @return AKRESULT Status code indicating success or failure
-     */
     AKRESULT Term(AK::IAkPluginMemAlloc* in_pAllocator) override;
-
-    /**
-     * @brief Resets the plugin to its initial state
-     * @return AKRESULT Status code indicating success or failure
-     */
     AKRESULT Reset() override;
-
-    /**
-     * @brief Retrieves plugin information
-     * @param out_rPluginInfo Structure to be filled with plugin information
-     * @return AKRESULT Status code indicating success or failure
-     */
     AKRESULT GetPluginInfo(AkPluginInfo& out_rPluginInfo) override;
-
-    /**
-     * @brief Executes the audio processing
-     * @param in_objects Input audio objects and buffers
-     * @param out_objects Output audio objects and buffers
-     */
     void Execute(const AkAudioObjects& in_objects, const AkAudioObjects& out_objects) override;
 
 private:
-    /** @brief Array type that allocates through the Wwise plug-in allocator. */
     template <typename T>
     using PluginArray = AkArray<T, const T&, AkPluginArrayAllocator>;
 
-    /** @brief Output object that carries one passthrough input. */
+    /// Output object that carries one passthrough input.
     struct PassthroughEntry
     {
-        AkAudioObjectID outputKey; ///< Key of the output object.
-        AkUInt32 channelConfig;    ///< Serialized channel configuration of the output object.
-        AkUInt32 lastFrame;        ///< Frame in which the output object was last written.
+        AkAudioObjectID outputKey;
+        AkUInt32 channelConfig; ///< Serialized.
+        AkUInt32 lastFrame;     ///< Frame in which the output was last written.
     };
 
-    /** @brief Output object that carries one cluster. */
+    /// Output object that carries one cluster.
     struct ClusterEntry
     {
-        AkAudioObjectID outputKey; ///< Key of the output object.
-        AkUInt32 lastFrame;        ///< Frame in which the output object was last written.
+        AkAudioObjectID outputKey;
+        AkUInt32 lastFrame; ///< Frame in which the output was last written.
     };
 
-    /** @brief Output object to create in the current frame. */
+    /// Output object to create in this frame.
     struct OutputRequest
     {
-        AkUInt32 channelConfig; ///< Serialized channel configuration of the new output object.
-        AkUInt32 source;        ///< Input index for a passthrough output, or cluster index for a cluster output.
-        bool isCluster;         ///< True if the output object carries a cluster.
-        bool done;              ///< True once the request has been handled.
+        AkUInt32 channelConfig; ///< Serialized.
+        AkUInt32 source;        ///< Input index for a passthrough, cluster index for a cluster.
+        bool isCluster;
+        bool done;
     };
 
-    /** @brief Kinds of monitor messages, each rate-limited on its own. */
+    /// Monitor messages; each kind is rate-limited on its own.
     enum MessageKind : AkUInt32
     {
-        MessageKind_CreateFailed, ///< Output objects could not be created.
-        MessageKind_OutOfMemory,  ///< Memory ran out.
-        MessageKind_Count         ///< Number of message kinds.
+        MessageKind_CreateFailed,
+        MessageKind_OutOfMemory,
+        MessageKind_Count
     };
 
-    /** @brief Frees all memory and leaves the effect ready for another Init. */
+    /// Leaves the effect ready for another Init.
     void ReleaseMemory();
 
-    /** @brief Recomputes the cluster engine settings when parameters or the buffer length change. */
+    /// Recomputes the engine settings when a parameter or the buffer length changes. The smoothing
+    /// coefficient is exp(-3 * frame time / Smoothing Time), which settles 95% within the Smoothing Time.
     void UpdateClusterParams(AkUInt16 in_uMaxFrames);
 
-    /** @brief Fills the cluster engine inputs for this frame and returns false if memory ran out. */
+    /// Returns false if memory ran out.
     bool PrepareInputs(const AkAudioObjects& in_objects);
 
-    /** @brief Creates output objects for new passthrough inputs and new clusters and returns how many were created. */
+    /// Creates output objects for new passthrough inputs and new clusters. Returns how many.
     AkUInt32 CreateOutputs(const AkAudioObjects& in_objects);
 
-    /** @brief Adds an output object to create in this frame and returns false if memory ran out. */
     bool AddRequest(AkUInt32 in_uChannelConfig, AkUInt32 in_uSource, bool in_bIsCluster);
-
-    /** @brief Records and names one new output object. */
     void RegisterOutput(const AkAudioObjects& in_objects, const OutputRequest& in_request, AkAudioObject* in_pObject);
 
-    /** @brief Fetches all output objects into the output arrays and returns false if memory ran out. */
+    /// Returns false if memory ran out.
     bool FetchOutputs(AkUInt32 in_uExpected);
 
-    /** @brief Builds the lookup from output key to output index and returns false if memory ran out. */
+    /// Maps output key to output index. Returns false if memory ran out.
     bool BuildOutputIndex();
 
-    /** @brief Returns the index of an output object in the output arrays, or kInvalidIndex. */
+    /// Returns kInvalidIndex if the output is missing.
     AkUInt32 FindOutput(AkAudioObjectID in_key) const;
 
-    /** @brief Copies each passthrough input to its output object. */
     void ProcessPassthroughs(const AkAudioObjects& in_objects);
 
-    /** @brief Mixes the clusters into their output objects and sets their metadata. */
+    /// Mixes the clusters into their outputs and sets their metadata. A cluster with a single input also
+    /// takes the cluster position, so a cluster left with one input glides instead of jumping.
     void ProcessClusters(const AkAudioObjects& in_objects);
 
-    /** @brief Writes an empty last frame to every fetched output object that was not written in this frame, so that the sound engine destroys it. */
+    /// Writes an empty last frame to every output not written in this frame, so the sound engine destroys it.
     void ReleaseUnwrittenOutputs();
 
-    /** @brief Queues a priority to set on an output object. */
     void QueuePriority(AkAudioObject* in_pObject, AkPriority in_priority);
-
-    /** @brief Sets the queued priorities on the output objects. */
     void ApplyPriorities();
 
-    /** @brief Forgets output objects that were not written in this frame. */
+    /// Forgets outputs not written in this frame.
     void RemoveStaleEntries();
 
-    /** @brief Fetches all output objects and keeps them alive with silence for this frame. */
+    /// Fetches all outputs and keeps them alive with silence.
     void KeepOutputsSilent(AkUInt32 in_uExpected);
 
-    /** @brief Writes silence to the fetched output objects and keeps them alive for this frame. */
     void SilenceOutputs();
-
-    /** @brief Posts a monitor message unless one of the same kind was posted recently. */
     void PostRateLimitedMessage(MessageKind in_kind, const char* in_szMessage, AK::Monitor::ErrorLevel in_level);
 
-    /** @brief Index value that marks a missing output object. */
     static constexpr AkUInt32 kInvalidIndex = 0xFFFFFFFF;
 
-    SpatialClusteringFXParams* m_pParams;                            ///< Parameter node.
-    AK::IAkPluginMemAlloc* m_pAllocator;                         ///< Wwise plug-in allocator.
-    AK::IAkEffectPluginContext* m_pContext;                      ///< Effect context.
-    AK::IAkPluginServiceAudioObjectPriority* m_pPriorityService; ///< Service that reads and writes object priorities.
-    AK::IAkPluginServiceHashTable* m_pHashTableService;          ///< Service that manages the hash tables.
+    SpatialClusteringFXParams* m_pParams;
+    AK::IAkPluginMemAlloc* m_pAllocator;
+    AK::IAkEffectPluginContext* m_pContext;
+    AK::IAkPluginServiceAudioObjectPriority* m_pPriorityService;
+    AK::IAkPluginServiceHashTable* m_pHashTableService;
 
-    SpatialClusteringAllocator m_engineAllocator; ///< Allocator the cluster engine allocates through.
-    ClusterEngine m_engine;                   ///< Cluster engine.
-    bool m_bEngineInitialized;                ///< True once Init was called on the cluster engine.
-    ClusterParams m_clusterParams;            ///< Cluster engine settings for the current parameters.
-    AkReal32 m_fClusterSpread;               ///< Share of the cluster's angular size used as its minimum spread.
-    AkUInt32 m_uSampleRate;                   ///< Sample rate in Hz.
-    AkUInt16 m_uParamsMaxFrames;              ///< Buffer length the cluster engine settings were computed for.
-    AkUInt32 m_uMessageInterval;              ///< Minimum number of frames between two messages of the same kind.
-    AkUInt32 m_uFrame;                        ///< Number of the current frame.
-    AkUInt32 m_uNumOutputs;                   ///< Number of output objects fetched in this frame.
+    SpatialClusteringAllocator m_engineAllocator;
+    ClusterEngine m_engine;
+    bool m_bEngineInitialized;
+    ClusterParams m_clusterParams;
+    AkReal32 m_fClusterSpread;   ///< Share of a cluster's angular size used as its minimum spread.
+    AkUInt32 m_uSampleRate;
+    AkUInt16 m_uParamsMaxFrames; ///< Buffer length the engine settings were computed for.
+    AkUInt32 m_uMessageInterval; ///< Frames between two messages of the same kind.
+    AkUInt32 m_uFrame;
+    AkUInt32 m_uNumOutputs;
 
-    AkUInt32 m_aMessageFrames[MessageKind_Count]; ///< Frame in which each kind of message was last posted.
-    bool m_aMessagePosted[MessageKind_Count];     ///< True for each kind of message that was posted at least once.
+    AkUInt32 m_aMessageFrames[MessageKind_Count]; ///< Frame in which each kind was last posted.
+    bool m_aMessagePosted[MessageKind_Count];
 
-    PluginArray<ClusterInput> m_inputs;              ///< Cluster engine inputs for this frame.
-    PluginArray<AkPriority> m_inputPriorities;       ///< Priority of each input for this frame.
-    PluginArray<OutputRequest> m_requests;           ///< Output objects to create in this frame.
-    PluginArray<AkAudioObject*> m_newObjects;        ///< Objects returned by one call to CreateOutputObjects.
-    PluginArray<AkAudioObject*> m_outputObjects;     ///< Output objects for this frame.
-    PluginArray<AkAudioBuffer*> m_outputBuffers;     ///< Output buffers for this frame.
-    PluginArray<AkUInt32> m_clusterOutputs;          ///< Output index of each reported cluster for this frame.
-    PluginArray<AkUInt16> m_clusterValidFrames;      ///< Valid frames of each reported cluster for this frame.
-    PluginArray<AkUInt8> m_clusterHasData;           ///< Nonzero for each reported cluster with an input that has not ended in this frame.
-    PluginArray<AkUInt8> m_outputWritten;            ///< Nonzero for each fetched output object written in this frame.
-    PluginArray<AkAudioObject*> m_priorityObjects;   ///< Output objects whose priority is set in this frame.
-    PluginArray<AkPriority> m_priorityValues;        ///< Priorities to set on the output objects.
+    PluginArray<ClusterInput> m_inputs;
+    PluginArray<AkPriority> m_inputPriorities;
+    PluginArray<OutputRequest> m_requests;
+    PluginArray<AkAudioObject*> m_newObjects; ///< Returned by one call to CreateOutputObjects.
+    PluginArray<AkAudioObject*> m_outputObjects;
+    PluginArray<AkAudioBuffer*> m_outputBuffers;
+    PluginArray<AkUInt32> m_clusterOutputs;   ///< Output index of each reported cluster.
+    PluginArray<AkUInt16> m_clusterValidFrames;
+    PluginArray<AkUInt8> m_clusterHasData;    ///< Nonzero if an input of the cluster has not ended.
+    PluginArray<AkUInt8> m_outputWritten;     ///< Nonzero for each output written in this frame.
+    PluginArray<AkAudioObject*> m_priorityObjects;
+    PluginArray<AkPriority> m_priorityValues;
 
-    AK::AkHashTable<AkUInt64, PassthroughEntry> m_passthroughs; ///< Passthrough outputs by input key.
-    AK::AkHashTable<AkUInt64, ClusterEntry> m_clusters;         ///< Cluster outputs by cluster ID.
-    AK::AkHashTable<AkUInt64, AkUInt32> m_outputIndices;        ///< Output index by output key for this frame.
+    AK::AkHashTable<AkUInt64, PassthroughEntry> m_passthroughs; ///< By input key.
+    AK::AkHashTable<AkUInt64, ClusterEntry> m_clusters;         ///< By cluster ID.
+    AK::AkHashTable<AkUInt64, AkUInt32> m_outputIndices;        ///< Output index by output key.
 };
 
 #endif // SpatialClusteringFX_H
