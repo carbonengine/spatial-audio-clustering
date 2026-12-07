@@ -28,21 +28,16 @@ the specific language governing permissions and limitations under the License.
 
 #include <AK/Wwise/Plugin.h>
 
-/// See https://www.audiokinetic.com/library/edge/?source=SDK&id=plugin__dll.html
-/// for the documentation about Authoring plug-ins
+/// Authoring plug-in. See https://www.audiokinetic.com/library/edge/?source=SDK&id=plugin__dll.html
 class SpatialClusteringPlugin final
     : public AK::Wwise::Plugin::AudioPlugin
 {
 public:
-    /** @brief Creates the authoring plug-in. */
     SpatialClusteringPlugin();
 
-    /** @brief Destroys the authoring plug-in. */
     ~SpatialClusteringPlugin();
 
-    /// This function is called by Wwise to obtain parameters that will be written to a bank.
-    /// Because these can be changed at run-time, the parameter block should stay relatively small.
-    // Larger data should be put in the Data Block.
+    /// Writes the parameter block that goes into a bank.
     bool GetBankParameters(const GUID& in_guidPlatform, AK::Wwise::Plugin::DataWriter& in_dataWriter) const override;
 };
 

@@ -21,60 +21,45 @@
 #include "ClusterEngineSettings.h"
 #include "ClusterStore.h"
 
-/// Merges pairs of clusters that stayed close to each other for the dwell time.
-///
-/// Each update lists the clusters that may merge, finds the nearest partner of each, and counts for how
-/// many updates in a row that partner stayed the same. A cluster takes part in one merge per update.
+/// Merges pairs of clusters that stayed close for the dwell time.
+/// A cluster takes part in at most one merge per update.
 class ClusterMerger
 {
 public:
     ClusterMerger(ClusterStore& in_store, ClusterGeometry& in_geometry, ClusterPlacement& in_placement);
-
-    /// Merges cluster pairs that stayed close long enough.
     void MergeNearbyClusters(const ClusterEngineSettings& in_settings);
 
 private:
-    /// Lists the mergeable clusters in the scratch arrays and returns their count.
     uint32_t GatherMergeableClusters();
 
-    /// Finds the nearest partner of every listed cluster. The list is sorted by direction Z so that
-    /// only clusters within a band of each other are compared.
+    /// Clusters are sorted by direction Z, so only those within a band of each other are compared.
     void FindNearestPartners(uint32_t in_count, const ClusterEngineSettings& in_settings);
 
-    /// Keeps the other cluster as the partner of a listed cluster if it is closer than the current one.
     void KeepCloser(uint32_t in_index, uint32_t in_other, double in_distance);
-
-    /// Counts how long a cluster has had the same partner and merges the pair after the dwell time.
     void TrackPartner(uint32_t in_index, uint32_t in_partner, const ClusterEngineSettings& in_settings);
 
-    /// Returns true if two listed clusters may merge and gives their distance. The merged cluster must
-    /// stay within the join angle and maxDistance; otherwise clusters could merge, have inputs leave
-    /// for being too far, and merge again.
+    /// The merged cluster must stay within the join angle and maxDistance, or it would split and merge again.
     bool CanMergePair(uint32_t in_first, uint32_t in_second, const ClusterEngineSettings& in_settings, double& out_distance) const;
 
-    /// Returns the nearest listed cluster that may merge with a listed cluster and is not busy.
     uint32_t FindMergePartner(uint32_t in_index, uint32_t in_count, const ClusterEngineSettings& in_settings) const;
 
-    /// Returns an upper bound of the angular radius of two clusters merged into one.
+    /// Upper bound of the angular radius of the merged cluster.
     static double PredictMergedRadius(const ClusterData& in_first, const ClusterData& in_second);
 
-    /// Returns an upper bound of the distance between the position of two clusters merged into one
-    /// and its farthest home input.
+    /// Upper bound of the distance from the merged position to its farthest home input.
     static double PredictMergedMetres(const ClusterData& in_first, const ClusterData& in_second);
 
-    /// Merges the lighter of two clusters into the other.
+    /// Merges the lighter cluster into the other.
     void MergePair(uint32_t in_first, uint32_t in_second, const ClusterEngineSettings& in_settings);
 
-    /// Dissolves a cluster and starts moving its settled home inputs into another cluster.
     void MergeInto(uint32_t in_source, uint32_t in_target, const ClusterEngineSettings& in_settings);
 
-    /// Returns the merge class of a cluster, which combines its group and centred flag.
+    /// Group and centred flag combined; only clusters of the same class merge.
     static uint64_t MergeClass(uint32_t in_group, bool in_centred);
 
-    /// Forgets the merge partner a cluster was counting.
     static void ClearCandidate(ClusterData& io_cluster);
 
-    ClusterStore& m_store;           ///< Engine state.
-    ClusterGeometry& m_geometry;     ///< Cluster positions.
-    ClusterPlacement& m_placement;   ///< Moves inputs between clusters.
+    ClusterStore& m_store;
+    ClusterGeometry& m_geometry;
+    ClusterPlacement& m_placement;
 };

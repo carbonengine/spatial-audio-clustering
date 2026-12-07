@@ -33,10 +33,8 @@ the specific language governing permissions and limitations under the License.
 
 namespace
 {
-    /** @brief Default values of the parameters that RTPCs can drive. */
     const SpatialClusteringRTPCParams kDefaultRTPCParams = { 10.f, 100, 0.f, 200.f, 50.f, 0.f, 1.f, 0.f, 250.f };
 
-    /** @brief Returns true if every real parameter is a finite number. */
     bool AreFinite(const SpatialClusteringRTPCParams& in_params)
     {
         return std::isfinite(in_params.clusterWidth)
@@ -49,7 +47,6 @@ namespace
             && std::isfinite(in_params.smoothingTime);
     }
 
-    /** @brief Reads a value sent as a float and returns false if it is missing or not finite. */
     bool ReadReal(const void* in_pValue, AkUInt32 in_ulParamSize, AkReal32& out_value)
     {
         if (in_pValue == nullptr || in_ulParamSize < sizeof(AkReal32))
@@ -64,7 +61,6 @@ namespace
         return true;
     }
 
-    /** @brief Rounds a float to the nearest integer between 0 and a limit. */
     AkInt32 RoundToRange(AkReal32 in_value, AkReal32 in_limit)
     {
         AkReal32 clamped = in_value;
@@ -102,7 +98,6 @@ AKRESULT SpatialClusteringFXParams::Init(AK::IAkPluginMemAlloc* in_pAllocator, c
 
     if (in_ulBlockSize == 0)
     {
-        // Initialize default parameters here
         RTPC = kDefaultRTPCParams;
         m_paramChangeHandler.SetAllParamChanges();
         return AK_Success;
@@ -119,8 +114,6 @@ AKRESULT SpatialClusteringFXParams::Term(AK::IAkPluginMemAlloc* in_pAllocator)
 
 AKRESULT SpatialClusteringFXParams::SetParamsBlock(const void* in_pParamsBlock, AkUInt32 in_ulBlockSize)
 {
-    // Banks from 3.0.0 and 3.1.0 have the Object Limit after the Cluster Width, which is skipped. Banks
-    // from 3.0.0 also end before Max Distance and Smoothing Time, which then keep their defaults.
     const bool bIs3_0 = in_ulBlockSize == PARAMS_BLOCK_SIZE_3_0;
     const bool bIs3_1 = in_ulBlockSize == PARAMS_BLOCK_SIZE_3_1;
     if (in_pParamsBlock == nullptr || (in_ulBlockSize != PARAMS_BLOCK_SIZE && !bIs3_0 && !bIs3_1))
@@ -161,7 +154,6 @@ AKRESULT SpatialClusteringFXParams::SetParam(AkPluginParamID in_paramID, const v
 {
     AkReal32 value = 0.f;
 
-    // Handle parameter change here
     switch (in_paramID)
     {
     case PARAM_CLUSTER_WIDTH_ID:
@@ -180,7 +172,6 @@ AKRESULT SpatialClusteringFXParams::SetParam(AkPluginParamID in_paramID, const v
         RTPC.crossfadeTime = value;
         break;
     case PARAM_RETIRED_OBJECT_LIMIT_ID:
-        // An RTPC on the Object Limit from a bank made with 3.0.0 or 3.1.0, which has nothing left to set.
         return AK_Success;
     case PARAM_PROXIMITY_RADIUS_ID:
         if (!ReadReal(in_pValue, in_ulParamSize, value))

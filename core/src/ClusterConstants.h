@@ -19,26 +19,25 @@
 #include <cstddef>
 #include <cstdint>
 
-/// Fixed values shared by the cluster engine classes.
 namespace ClusterConstants
 {
 const uint32_t kNone = 0xFFFFFFFFu;           ///< Marks a missing slot, node, cluster or partner.
-const uint32_t kMaxCapacity = 1u << 24;       ///< Largest number of inputs the engine accepts.
-const uint32_t kMinGrowth = 16;               ///< Smallest number of slots reserved when the engine grows.
-const uint32_t kClustersPerSlot = 3;          ///< Number of clusters reserved for each slot.
-const size_t kBlockAlignment = 16;            ///< Alignment in bytes of each array in the memory block.
-const float kMinRange = 1e-4f;                ///< Distance from the listener below which an input has no direction.
-const float kMaxSmoothing = 0.999999f;        ///< Largest accepted position smoothing coefficient.
-const double kPi = 3.14159265358979323846;    ///< Ratio of a circle's circumference to its diameter.
-const double kDegreesPerRadian = 57.295779513082320876798;   ///< Degrees in one radian.
-const double kRadiansPerDegree = 0.017453292519943295769237; ///< Radians in one degree.
-const double kCancelRatio = 1e-6;             ///< Share of the total weight below which a summed direction counts as cancelled out.
+const uint32_t kMaxCapacity = 1u << 24;       ///< Largest number of inputs.
+const uint32_t kMinGrowth = 16;               ///< Smallest number of slots to grow by.
+const uint32_t kClustersPerSlot = 3;
+const size_t kBlockAlignment = 16;
+const float kMinRange = 1e-4f;                ///< Closer to the listener than this, an input has no direction.
+const float kMaxSmoothing = 0.999999f;
+const double kPi = 3.14159265358979323846;
+const double kDegreesPerRadian = 57.295779513082320876798;
+const double kRadiansPerDegree = 0.017453292519943295769237;
+const double kCancelRatio = 1e-6;             ///< Below this share of the total weight, a summed direction counts as cancelled out.
 const double kAnyDistance = 1e30;             ///< Larger than any distance between two clusters.
-const double kNoCosineLimit = -2.0;           ///< Below every real cosine; used when no angle limit applies.
-const double kDistanceWeightCap = 1e6;        ///< Largest accepted distance weight.
-const double kLeaveRatioCap = 1e6;            ///< Largest accepted leave ratio.
-const float kBandSlack = 1e-5f;               ///< Margin added to the direction Z band of the merge partner search.
+const double kNoCosineLimit = -2.0;           ///< Below every real cosine: no angle limit.
+const double kDistanceWeightCap = 1e6;
+const double kLeaveRatioCap = 1e6;
+const float kBandSlack = 1e-5f;               ///< Margin of the direction Z band in the merge partner search.
 const uint64_t kCentredClassBit = 1ull << 32; ///< Merge class bit of clusters of inputs with no direction.
-const double kSettleFactor = 4.744 / 3.0;    ///< Turns the smoothing coefficient, which fades 95% within the smoothing time, into the stiffness of a critically damped spring that settles 95% within the same time.
-const double kOffsetFloor = 1e-9;            ///< Squared offset and speed below which a settling offset snaps to 0.
+const double kSettleFactor = 4.744 / 3.0;     ///< Makes the offset spring settle 95% within the smoothing time.
+const double kOffsetFloor = 1e-9;             ///< Below this squared size, a settling offset snaps to 0.
 }

@@ -21,27 +21,23 @@
 /// Orders pending entries by input key, then by index.
 struct ClusterPendingOrder
 {
-    /// Returns true if the first entry comes before the second.
     bool operator()(const ClusterPendingEntry& in_first, const ClusterPendingEntry& in_second) const;
 };
 
 /// Orders indices by the values they refer to, then by index.
 struct ClusterValueOrder
 {
-    /// Sets the value array the indices refer to.
     explicit ClusterValueOrder(const float* in_pValues);
-
-    /// Returns true if the first index comes before the second.
     bool operator()(uint32_t in_first, uint32_t in_second) const;
 
-    const float* m_pValues; ///< Values the indices refer to.
+    const float* m_pValues;
 };
 
-/// In-place heap sort, which needs no memory and has no slow worst case.
+/// In-place heap sort: no memory and no slow worst case.
 class ClusterSort
 {
 public:
-    /// Sorts items with an order object whose operator() returns true if its first argument comes first.
+    /// in_order(a, b) returns true if a comes first.
     template <typename Item, typename Order>
     static void HeapSort(Item* io_pItems, uint32_t in_count, const Order& in_order)
     {
@@ -61,7 +57,6 @@ public:
     }
 
 private:
-    /// Moves the item at the root down until both of its children come before it.
     template <typename Item, typename Order>
     static void SiftDown(Item* io_pItems, uint32_t in_root, uint32_t in_end, const Order& in_order)
     {
@@ -88,7 +83,6 @@ private:
         }
     }
 
-    /// Exchanges two items.
     template <typename Item>
     static void Swap(Item& io_first, Item& io_second)
     {

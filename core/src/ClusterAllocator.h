@@ -24,9 +24,8 @@ class ClusterAllocator
 public:
     virtual ~ClusterAllocator() {}
 
-    /// Allocates a block of memory, or returns nullptr.
+    /// Returns nullptr on failure.
     virtual void* Alloc(size_t in_size) = 0;
 
-    /// Frees a block returned by Alloc.
     virtual void Free(void* in_pBlock) = 0;
 };
