@@ -38,7 +38,7 @@ When a cluster's nearest neighbor stays within the **Cluster Width**, and within
 ## Cluster Outputs
 
 - **Position**: the average direction of the contributing inputs, at their average distance. Each input counts once, so the cluster sits where most of its inputs are. The level of an input plays no part.
-- **Smoothing**: an input's pull on the position fades in over the **Smoothing Time** after it starts, and fades out over the same time after it stops or moves to another cluster. Short sounds such as weapon shots then make the cluster glide instead of jump. When the inputs move together, the cluster follows them without delay.
+- **Smoothing**: when an input starts, stops or moves to another cluster, the cluster does not jump to its new position. It glides there within the **Smoothing Time**, starting and ending gently, and its spread follows over the same time. Short sounds such as weapon shots then make the cluster glide instead of jump. When the inputs move together, the cluster follows them without delay.
 - **One contributing input**: the output copies the input's positioning.
 - **Several contributing inputs, including inputs fading in or out**: the output uses Position spatialization at the cluster position with the default orientation. Its spread is the larger of the representative input's spread and **Cluster Spread** × cluster angular radius / 180°. The representative is the input with the highest crossfade gain in the cluster. Among inputs at full gain, it is the one that has been in the cluster longest.
 - **Priority**: the highest priority among the contributing inputs.

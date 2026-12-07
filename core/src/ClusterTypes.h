@@ -40,7 +40,7 @@ struct ClusterParams
     float nearFieldRadius;         ///< Inputs closer to the listener than this distance are never merged. Default 0.
     float distanceWeight;          ///< At 1, a doubling of distance counts as much as the join angle. Default 0.
     uint32_t excludePriorityAbove; ///< Inputs with a higher priority are never merged. Default 100.
-    float positionSmoothing;       ///< Per-frame coefficient in [0, 1) with which an input's pull on its cluster's reported position fades in and out; 0 is off. It never changes which inputs share a cluster. Default 0.
+    float positionSmoothing;       ///< Per-frame coefficient in [0, 1) that sets how slowly a cluster's reported position and radius settle after its inputs change; exp(-3 * frame time / smoothing time) settles 95% within the smoothing time, and 0 is off. It never changes which inputs share a cluster. Default 0.
     float maxDistance;             ///< Largest distance between an input and a cluster to join it, and between two clusters to merge; 0 means no limit. Default 0.
 };
 
@@ -60,7 +60,7 @@ struct ClusterInfo
     uint32_t id;             ///< Cluster ID, reused only after the cluster is gone.
     bool isNew;              ///< True on the first frame the cluster is reported.
     ClusterVec3 position;    ///< Weighted position relative to the listener, smoothed when positionSmoothing is above 0.
-    float angularRadius;     ///< Largest angle in degrees between a contributing input and the reported direction.
+    float angularRadius;     ///< Largest angle in degrees between a contributing input and the reported direction, smoothed when positionSmoothing is above 0.
     uint32_t priority;       ///< Highest priority among the contributing inputs.
     uint32_t memberCount;    ///< Number of inputs that contribute to the cluster in this frame.
     uint32_t representative; ///< Input index of the contributing input with the largest gain at the end of the frame, then at its start, then the one that joined first.

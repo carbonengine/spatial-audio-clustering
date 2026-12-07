@@ -67,7 +67,11 @@ namespace
     /** @brief Rounds a float to the nearest integer between 0 and a limit. */
     AkInt32 RoundToRange(AkReal32 in_value, AkReal32 in_limit)
     {
-        const AkReal32 clamped = in_value < 0.f ? 0.f : (in_value > in_limit ? in_limit : in_value);
+        AkReal32 clamped = in_value;
+        if (clamped < 0.f)
+            clamped = 0.f;
+        if (clamped > in_limit)
+            clamped = in_limit;
         return static_cast<AkInt32>(clamped + 0.5f);
     }
 }

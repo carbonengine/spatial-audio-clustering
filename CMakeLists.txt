@@ -72,6 +72,8 @@ set(SPATIALCLUSTERING_RUNTIME_SOURCES
     core/src/ClusterMath.h
     core/src/ClusterMerger.cpp
     core/src/ClusterMerger.h
+    core/src/ClusterMixer.cpp
+    core/src/ClusterMixer.h
     core/src/ClusterPlacement.cpp
     core/src/ClusterPlacement.h
     core/src/ClusterEngineSettings.cpp
@@ -83,6 +85,8 @@ set(SPATIALCLUSTERING_RUNTIME_SOURCES
     core/src/ClusterStore.h
     core/src/ClusterTypes.cpp
     core/src/ClusterTypes.h
+    wwise/SoundEnginePlugin/SpatialClusteringAllocator.cpp
+    wwise/SoundEnginePlugin/SpatialClusteringAllocator.h
     wwise/SoundEnginePlugin/SpatialClusteringFX.cpp
     wwise/SoundEnginePlugin/SpatialClusteringFX.h
     wwise/SoundEnginePlugin/SpatialClusteringFXParams.cpp

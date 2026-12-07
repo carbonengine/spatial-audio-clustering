@@ -12,7 +12,7 @@ All parameters can be driven by RTPCs. The Wwise property editor groups them lik
 | Advanced | Crossfade Time, ms | 0 to 1000 | 50 | Time over which a moving input fades between clusters. |
 | Advanced | Distance Sensitivity | 0 to 1 | 0 | How much a difference in distance counts against the Cluster Width. 0 uses the angle only. |
 | Advanced | Cluster Spread | 0 to 1 | 1 | Share of the cluster's angular size used as its minimum spread. |
-| Advanced | Smoothing Time, ms | 0 to 2000 | 250 | Time over which an input's pull on its cluster's position fades in when it starts and fades out when it stops or moves. 0 changes the position at once. |
+| Advanced | Smoothing Time, ms | 0 to 2000 | 250 | Time a cluster takes to glide to its new position and spread when an input starts, stops or moves to another cluster. 0 changes them at once. |
 
 Hold Time and Crossfade Time are rounded to whole audio frames. At 48 kHz with 1024-sample buffers, one frame is about 21 ms. A crossfade always lasts at least one frame.
 

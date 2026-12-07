@@ -1,0 +1,41 @@
+/*
+ * Copyright 2026 Fenris Creations
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+#include "SpatialClusteringAllocator.h"
+
+SpatialClusteringAllocator::SpatialClusteringAllocator()
+    : m_pAllocator(nullptr)
+{
+}
+
+void SpatialClusteringAllocator::Init(AK::IAkPluginMemAlloc* in_pAllocator)
+{
+    m_pAllocator = in_pAllocator;
+}
+
+void* SpatialClusteringAllocator::Alloc(size_t in_size)
+{
+    if (m_pAllocator == nullptr)
+        return nullptr;
+
+    return AK_PLUGIN_ALLOC(m_pAllocator, in_size);
+}
+
+void SpatialClusteringAllocator::Free(void* in_pBlock)
+{
+    if (m_pAllocator != nullptr && in_pBlock != nullptr)
+        AK_PLUGIN_FREE(m_pAllocator, in_pBlock);
+}

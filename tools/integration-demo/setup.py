@@ -189,6 +189,7 @@ def patch_project(dest):
     text = text.replace("<AdditionalIncludeDirectories>", "<AdditionalIncludeDirectories>" + includes + ";")
 
     plugin_sources = [
+        os.path.join(REPO_ROOT, "wwise", "SoundEnginePlugin", "SpatialClusteringAllocator.cpp"),
         os.path.join(REPO_ROOT, "wwise", "SoundEnginePlugin", "SpatialClusteringFX.cpp"),
         os.path.join(REPO_ROOT, "wwise", "SoundEnginePlugin", "SpatialClusteringFXParams.cpp"),
     ]

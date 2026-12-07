@@ -154,7 +154,7 @@ for the documentation about the plugin xml format
           </ValueRestriction>
         </Restrictions>
       </Property>
-      <!-- Time over which an input's pull on its cluster's position fades in when it starts and fades out when it stops or moves. -->
+      <!-- Time a cluster takes to glide to its new position and spread when an input starts, stops or moves. -->
       <Property Name="CCP:smoothingTime" DocId="smoothingTime" Type="Real32" SupportRTPCType="Exclusive" DisplayName="Smoothing Time (ms)" DisplayGroup="Advanced">
         <UserInterface Step="10" Fine="1" Decimals="0" />
         <DefaultValue>250</DefaultValue>
