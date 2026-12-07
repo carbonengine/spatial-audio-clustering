@@ -19,6 +19,8 @@
 #include "Scenarios.h"
 #include "ShakeAnalysis.h"
 
+#include "ClusterMixer.h"
+
 #include <algorithm>
 #include <chrono>
 #include <cstdio>
@@ -105,6 +107,56 @@ BenchResult RunOne(uint32_t in_inputs, const BenchConfig& in_config, uint32_t in
     result.meanClusters = clusterSum / static_cast<double>(times.size());
     return result;
 }
+
+/** @brief Adds one channel to another with a per-sample ramp, as the plug-in did before ClusterMixer. */
+void MixPlainRamp(const float* in_pInput, float* io_pOutput, uint32_t in_frames, float in_gainStart, float in_gainEnd)
+{
+    const float step = (in_gainEnd - in_gainStart) / static_cast<float>(in_frames);
+    for (uint32_t frame = 0; frame < in_frames; ++frame)
+    {
+        io_pOutput[frame] += in_pInput[frame] * (in_gainStart + step * static_cast<float>(frame));
+    }
+}
+
+/** @brief Returns the mean time in microseconds to mix the given number of inputs into one output. */
+template <typename Mix>
+double TimeMix(uint32_t in_inputs, uint32_t in_frames, float in_gainStart, float in_gainEnd, Mix in_mix)
+{
+    std::vector<float> input(static_cast<size_t>(in_inputs) * in_frames, 0.25f);
+    std::vector<float> output(in_frames, 0.f);
+    const int rounds = 200;
+    const auto start = std::chrono::steady_clock::now();
+    for (int round = 0; round < rounds; ++round)
+    {
+        for (uint32_t index = 0; index < in_inputs; ++index)
+        {
+            in_mix(&input[static_cast<size_t>(index) * in_frames], output.data(), in_frames, in_gainStart, in_gainEnd);
+        }
+    }
+    const auto stop = std::chrono::steady_clock::now();
+    volatile float keep = output[0];
+    (void)keep;
+    return std::chrono::duration<double, std::micro>(stop - start).count() / rounds;
+}
+
+/** @brief Prints the time to mix inputs into a cluster with the plain ramp and with ClusterMixer. */
+void RunMixBench()
+{
+    const uint32_t frames = 512;
+    std::printf("\ntime in microseconds to mix inputs of %u frames into one cluster\n\n", frames);
+    std::printf("%-20s %6s %12s %12s\n", "gain", "inputs", "plain ramp", "ClusterMixer");
+    const float gains[][2] = {{1.f, 1.f}, {0.7071f, 0.7071f}, {0.f, 1.f}};
+    const char* names[] = {"steady 1", "steady 0.71", "crossfade"};
+    for (int gain = 0; gain < 3; ++gain)
+    {
+        for (uint32_t inputs : {64u, 256u, 1024u})
+        {
+            const double plain = TimeMix(inputs, frames, gains[gain][0], gains[gain][1], MixPlainRamp);
+            const double mixer = TimeMix(inputs, frames, gains[gain][0], gains[gain][1], ClusterMixer::MixRamp);
+            std::printf("%-20s %6u %12.2f %12.2f\n", names[gain], inputs, plain, mixer);
+        }
+    }
+}
 }
 
 int RunBench(const std::vector<std::string>& in_args)
@@ -167,5 +219,6 @@ int RunBench(const std::vector<std::string>& in_args)
         }
     }
 
+    RunMixBench();
     return failed ? 1 : 0;
 }

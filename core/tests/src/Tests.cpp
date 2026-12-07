@@ -20,6 +20,8 @@
 #include "Scenarios.h"
 #include "ShakeAnalysis.h"
 
+#include "ClusterMixer.h"
+
 #include <algorithm>
 #include <cfloat>
 #include <chrono>
@@ -50,10 +52,10 @@ namespace
 constexpr int kMaxReportedFailures = 12;
 
 /** @brief Largest motion in degrees of a cluster beyond its inputs in one frame, with 250 ms smoothing. */
-constexpr double kWorstSmoothedStep = 3.0;
+constexpr double kWorstSmoothedStep = 2.0;
 
 /** @brief Largest change in degrees of the angular radius of a cluster in one frame, with 250 ms smoothing. */
-constexpr double kWorstSmoothedRadiusStep = 40.0;
+constexpr double kWorstSmoothedRadiusStep = 5.0;
 
 /** @brief Counts and prints the failed checks of one test. */
 class TestContext
@@ -1585,6 +1587,39 @@ void TestMaxDistanceLimitsMembers(TestContext& io_context)
     });
 }
 
+void TestMixerMatchesRamp(TestContext& io_context)
+{
+    std::mt19937 random(2024);
+    std::uniform_real_distribution<float> sample(-1.f, 1.f);
+    const float gains[][2] = {{1.f, 1.f}, {0.f, 0.f}, {0.5f, 0.5f}, {0.f, 1.f}, {1.f, 0.f}, {0.25f, 0.75f}, {0.7071f, 0.7071f}};
+    for (uint32_t frames : {0u, 1u, 7u, 512u, 1024u})
+    {
+        std::vector<float> input(frames);
+        std::vector<float> base(frames);
+        for (uint32_t frame = 0; frame < frames; ++frame)
+        {
+            input[frame] = sample(random);
+            base[frame] = sample(random);
+        }
+        for (const float* gain : gains)
+        {
+            std::vector<float> expected = base;
+            if (frames > 0)
+            {
+                const float step = (gain[1] - gain[0]) / static_cast<float>(frames);
+                for (uint32_t frame = 0; frame < frames; ++frame)
+                {
+                    expected[frame] += input[frame] * (gain[0] + step * static_cast<float>(frame));
+                }
+            }
+            std::vector<float> actual = base;
+            ClusterMixer::MixRamp(input.data(), actual.data(), frames, gain[0], gain[1]);
+            EXPECT(io_context, actual == expected, "%u frames with gain %g to %g differ from the plain ramp", frames,
+                   static_cast<double>(gain[0]), static_cast<double>(gain[1]));
+        }
+    }
+}
+
 /** @brief Test with the name used to select it. */
 struct TestCase
 {
@@ -1616,6 +1651,7 @@ const TestCase kTests[] = {
     {"smoothing_limits_steps", TestSmoothingLimitsSteps},
     {"smoothing_follows_moving_group", TestSmoothingFollowsMovingGroup},
     {"max_distance_limits_members", TestMaxDistanceLimitsMembers},
+    {"mixer_matches_ramp", TestMixerMatchesRamp},
 };
 }
 
