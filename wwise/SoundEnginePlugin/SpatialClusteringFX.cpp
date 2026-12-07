@@ -35,6 +35,12 @@ the specific language governing permissions and limitations under the License.
 
 #include <cmath>
 
+#ifdef SPATIAL_CLUSTERING_DEBUG
+#include "SpatialClusteringDebug.h"
+
+#include <atomic>
+#endif
+
 AK::IAkPlugin* CreateSpatialClusteringFX(AK::IAkPluginMemAlloc* in_pAllocator)
 {
     return AK_PLUGIN_NEW(in_pAllocator, SpatialClusteringFX());
@@ -162,7 +168,22 @@ namespace
     {
         return in_table.pKeys != nullptr || in_table.uNumReservedEntries != 0;
     }
+
+#ifdef SPATIAL_CLUSTERING_DEBUG
+    std::atomic<SpatialClusteringDebugObserver> g_debugObserver{ nullptr };
+
+    std::atomic<void*> g_pDebugCookie{ nullptr };
+#endif
 }
+
+#ifdef SPATIAL_CLUSTERING_DEBUG
+void SetSpatialClusteringDebugObserver(SpatialClusteringDebugObserver in_pObserver, void* in_pCookie)
+{
+    g_debugObserver.store(nullptr);
+    g_pDebugCookie.store(in_pCookie);
+    g_debugObserver.store(in_pObserver);
+}
+#endif
 
 SpatialClusteringFX::SpatialClusteringFX()
     : m_pParams(nullptr)
@@ -314,6 +335,11 @@ void SpatialClusteringFX::Execute(const AkAudioObjects& in_objects, const AkAudi
         KeepOutputsSilent(uExistingOutputs);
         return;
     }
+
+#ifdef SPATIAL_CLUSTERING_DEBUG
+    if (const SpatialClusteringDebugObserver pObserver = g_debugObserver.load())
+        pObserver(this, m_inputs.Data(), in_objects.uNumObjects, m_engine, g_pDebugCookie.load());
+#endif
 
     const AkUInt32 uCreated = CreateOutputs(in_objects);
 
