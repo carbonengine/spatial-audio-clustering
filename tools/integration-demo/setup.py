@@ -28,6 +28,7 @@ Visual Studio 2022 with the v143 toolset.
 """
 
 import argparse
+import glob
 import json
 import math
 import os
@@ -190,8 +191,8 @@ def patch_project(dest):
     plugin_sources = [
         os.path.join(REPO_ROOT, "wwise", "SoundEnginePlugin", "SpatialClusteringFX.cpp"),
         os.path.join(REPO_ROOT, "wwise", "SoundEnginePlugin", "SpatialClusteringFXParams.cpp"),
-        os.path.join(REPO_ROOT, "core", "src", "ClusterEngine.cpp"),
     ]
+    plugin_sources += sorted(glob.glob(os.path.join(REPO_ROOT, "core", "src", "*.cpp")))
     lines = ["  <!-- " + PATCH_MARKER + ": the page and the plug-in, built from the repository. -->",
              "  <ItemGroup>",
              '    <ClCompile Include="' + os.path.join(DEMO_SOURCE_DIR, "DemoSpatialClustering.cpp") + '" />']

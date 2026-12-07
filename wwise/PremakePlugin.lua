@@ -49,8 +49,8 @@ Plugin.sdk.static.files = -- https://github.com/premake/premake-core/wiki/files
     "**.h",
     "**.hpp",
     "**.c",
-    "../../core/src/ClusterEngine.cpp",
-    "../../core/src/ClusterEngine.h",
+    "../../core/src/*.cpp",
+    "../../core/src/*.h",
 }
 Plugin.sdk.static.excludes = -- https://github.com/premake/premake-core/wiki/removefiles
 {

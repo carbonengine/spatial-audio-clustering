@@ -24,7 +24,7 @@ Contributions are accepted under the [Apache License 2.0](LICENSE.txt), the lice
 
 | Path | Contents |
 |---|---|
-| `core/src/ClusterEngine.h/.cpp` | The clustering. Plain C++17 with no Wwise headers; all memory goes through a `ClusterAllocator`. |
+| `core/src/` | The clustering. `ClusterEngine` is the entry point and its header lists the class behind each step. Plain C++ with no Wwise headers; all memory goes through a `ClusterAllocator`. |
 | `wwise/` | The Wwise plug-in project. Run `wp.py` from this folder. |
 | `wwise/SoundEnginePlugin/SpatialClusteringFX.h/.cpp` | The Wwise object processor: reads the input objects, runs the engine, creates and updates output objects and mixes the inputs into them with gain ramps. |
 | `wwise/SoundEnginePlugin/SpatialClusteringFXParams.h/.cpp` | Parameters, read from banks and RTPCs. |
