@@ -33,6 +33,7 @@ void PrintUsage()
         "  cluster_tests bench [--frames N] [--warmup N] [--seed N]\n"
         "      prints mean and p99 microseconds per Update for 64 to 1024 inputs\n"
         "  cluster_tests scenario <name> [--csv file] [--trace file] [--seed N] [--frames N] [--join-angle D]\n"
+        "                         [--smoothing MS]\n"
         "                         [--shuffle] [--quiet]\n"
         "      prints per-frame metrics of one scenario; --trace writes every frame as JSON for viewer.html\n"
         "  cluster_tests shake [--smoothing MS] [--max-distance D]\n"

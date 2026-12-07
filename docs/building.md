@@ -105,7 +105,7 @@ Release\cluster_tests scenario battle --trace battle.json
 Release\cluster_tests scenario battle --seed 42 --join-angle 10 --trace battle.json
 ```
 
-The viewer shows the scene from above twice, side by side: without clustering, where every voice needs its own audio object, and with Spatial Clustering. It counts the objects in both against an endpoint limit (128 by default, editable on the page), marks the voices that would fall back to the main mix without clustering, and sums up the peak, average and saving over the whole run. `--seed` picks a different random scene, and `--join-angle` overrides the scenario's join angle. Adding `#t=3.2` to the viewer's address opens it paused at that time.
+The viewer shows the scene from above twice, side by side: without clustering, where every voice needs its own audio object, and with Spatial Clustering. It counts the objects in both against an endpoint limit (128 by default, editable on the page), marks the voices that would fall back to the main mix without clustering, and sums up the peak, average and saving over the whole run. `--seed` picks a different random scene, `--join-angle` overrides the scenario's join angle, and `--smoothing` sets a Smoothing Time in milliseconds (scenarios run without smoothing otherwise). Adding `#t=3.2` to the viewer's address opens it paused at that time.
 
 ## Testing in a Game
 

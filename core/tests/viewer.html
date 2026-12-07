@@ -288,6 +288,11 @@ $("file").addEventListener("change", async (event) => {
   const file = event.target.files[0];
   if (file) loadTrace(await file.text(), file.name);
 });
+// A link with ?trace=battle.json loads that trace from beside this page, when the page is served over http.
+const linked = new URLSearchParams(location.search).get("trace");
+if (linked) {
+  fetch(linked).then((response) => response.text()).then((text) => loadTrace(text, linked));
+}
 let dragDepth = 0;
 window.addEventListener("dragenter", (event) => { event.preventDefault(); dragDepth++; $("drop").style.display = "grid"; });
 window.addEventListener("dragleave", () => { if (--dragDepth <= 0) { dragDepth = 0; $("drop").style.display = "none"; } });

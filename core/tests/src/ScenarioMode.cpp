@@ -17,6 +17,7 @@
 #include "FrameAnalysis.h"
 #include "Modes.h"
 #include "Scenarios.h"
+#include "ShakeAnalysis.h"
 
 #include <algorithm>
 #include <chrono>
@@ -186,6 +187,7 @@ int RunScenarioMode(const std::vector<std::string>& in_args)
     std::string tracePath;
     float joinAngle = 0.f;
     bool hasJoinAngle = false;
+    uint32_t smoothingMilliseconds = 0;
     for (size_t index = 1; index < in_args.size(); ++index)
     {
         const std::string& arg = in_args[index];
@@ -212,6 +214,10 @@ int RunScenarioMode(const std::vector<std::string>& in_args)
         {
             valid = ParseAngle(in_args[++index], joinAngle);
             hasJoinAngle = true;
+        }
+        else if (arg == "--smoothing" && hasValue)
+        {
+            valid = ParseNumber(in_args[++index], smoothingMilliseconds);
         }
         else if (arg == "--shuffle")
         {
@@ -247,6 +253,10 @@ int RunScenarioMode(const std::vector<std::string>& in_args)
         if (hasJoinAngle)
         {
             io_params.joinAngle = joinAngle;
+        }
+        if (smoothingMilliseconds > 0)
+        {
+            io_params.positionSmoothing = SmoothingCoefficient(static_cast<double>(smoothingMilliseconds), scenario.frameSeconds);
         }
     };
     applyOverrides(scenario.params);
