@@ -32,5 +32,8 @@ int RunBench(const std::vector<std::string>& in_args);
 /** @brief Runs one scenario, prints its per-frame metrics and returns the process exit code. */
 int RunScenarioMode(const std::vector<std::string>& in_args);
 
+/** @brief Prints how steady the reported clusters of every scenario are, without and with smoothing. */
+int RunShakeMode(const std::vector<std::string>& in_args);
+
 /** @brief Prints the scenario names with their seeds and descriptions. */
 int RunListMode();

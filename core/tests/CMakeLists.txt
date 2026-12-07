@@ -36,6 +36,8 @@ add_executable(cluster_tests
     src/FrameAnalysis.cpp
     src/FrameAnalysis.h
     src/ScenarioMode.cpp
+    src/ShakeAnalysis.cpp
+    src/ShakeAnalysis.h
     src/Bench.cpp
     src/Tests.cpp
     ${ENGINE_SOURCES})

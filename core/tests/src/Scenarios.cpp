@@ -343,6 +343,36 @@ void BuildPassBy(Scenario& io_scenario, std::mt19937& io_random, KeySource& io_k
     io_scenario.sources.push_back(second);
 }
 
+void BuildBursts(Scenario& io_scenario, std::mt19937& io_random, KeySource& io_keys)
+{
+    io_scenario.description = "four steady pairs of sources, each with short one-shots up to 8 degrees around it";
+    io_scenario.frames = 1500;
+    const std::vector<Centre> centres = MakeStaticCentres(io_random, 4, 50.0, 50.0, 500.0);
+    for (const Centre& centre : centres)
+    {
+        AddMember(io_scenario, io_keys, io_random, centre, 0.5, 0.05, 0);
+        AddMember(io_scenario, io_keys, io_random, centre, 0.5, 0.05, 0);
+    }
+    AddOneShots(io_scenario, io_keys, io_random, centres, 14.0, 8.0, 0.0);
+}
+
+void BuildConvoy(Scenario& io_scenario, std::mt19937& io_random, KeySource& io_keys)
+{
+    io_scenario.description = "a tight group that orbits the listener at 60 degrees per second, with one-shots around it";
+    io_scenario.frames = 1500;
+    Centre centre;
+    centre.direction = {0.0, 0.0, 1.0};
+    centre.range = 200.0;
+    centre.motion = Motion::Orbit;
+    centre.axis = {0.0, 1.0, 0.0};
+    centre.degreesPerSecond = 60.0;
+    for (int member = 0; member < 6; ++member)
+    {
+        AddMember(io_scenario, io_keys, io_random, centre, 2.0, 0.05, 0);
+    }
+    AddOneShots(io_scenario, io_keys, io_random, std::vector<Centre>(1, centre), 6.0, 6.0, 0.0);
+}
+
 void BuildSqueeze(Scenario& io_scenario, std::mt19937& io_random, KeySource& io_keys)
 {
     io_scenario.description = "24 static groups packed down to 12 degrees apart, and four passthrough inputs";
@@ -576,7 +606,7 @@ const ScenarioEntry kScenarios[] = {
     {"static", 1001},     {"crossing", 1002}, {"oneshots", 1003}, {"jitter", 1004},
     {"passby", 1005},     {"squeeze", 1006},  {"nearfield", 1007}, {"groups", 1008},
     {"passthrough", 1009}, {"shuffle", 1010}, {"cloud", 1011},    {"stress", 1012},
-    {"battle", 1013},
+    {"battle", 1013},     {"bursts", 1014},   {"convoy", 1015},
 };
 }
 
@@ -667,6 +697,14 @@ bool BuildScenario(const std::string& in_name, uint32_t in_seed, Scenario& out_s
     else if (in_name == "battle")
     {
         BuildBattle(out_scenario, random, keys);
+    }
+    else if (in_name == "bursts")
+    {
+        BuildBursts(out_scenario, random, keys);
+    }
+    else if (in_name == "convoy")
+    {
+        BuildConvoy(out_scenario, random, keys);
     }
     else
     {

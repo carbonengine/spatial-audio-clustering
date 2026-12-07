@@ -17,6 +17,7 @@
 #include "FrameAnalysis.h"
 #include "Modes.h"
 #include "Scenarios.h"
+#include "ShakeAnalysis.h"
 
 #include <algorithm>
 #include <chrono>
@@ -30,7 +31,9 @@ namespace
 struct BenchConfig
 {
     const char* name;     ///< Label printed in the table.
-    float distanceWeight; ///< Value of distanceWeight.
+    float distanceWeight;   ///< Value of distanceWeight.
+    double smoothingMillis; ///< Smoothing time in milliseconds, or 0 for none.
+    float maxDistance;      ///< Value of maxDistance.
 };
 
 /** @brief Measurements of one benchmark run. */
@@ -51,6 +54,8 @@ BenchResult RunOne(uint32_t in_inputs, const BenchConfig& in_config, uint32_t in
     Scenario scenario;
     BuildBenchScenario(in_inputs, in_seed, in_warmup + in_frames, scenario);
     scenario.params.distanceWeight = in_config.distanceWeight;
+    scenario.params.positionSmoothing = SmoothingCoefficient(in_config.smoothingMillis, scenario.frameSeconds);
+    scenario.params.maxDistance = in_config.maxDistance;
 
     CountingAllocator allocator;
     ClusterEngine engine;
@@ -132,8 +137,10 @@ int RunBench(const std::vector<std::string>& in_args)
     }
 
     const BenchConfig configs[] = {
-        {"default", 0.f},
-        {"distance0.5", 0.5f},
+        {"default", 0.f, 0.0, 0.f},
+        {"distance0.5", 0.5f, 0.0, 0.f},
+        {"smoothing250", 0.f, 250.0, 0.f},
+        {"smoothing+maxdist", 0.f, 250.0, 100.f},
     };
     const uint32_t sizes[] = {64, 128, 256, 512, 1024};
 

@@ -18,6 +18,7 @@
 #include "MathConstants.h"
 #include "Modes.h"
 #include "Scenarios.h"
+#include "ShakeAnalysis.h"
 
 #include <algorithm>
 #include <cfloat>
@@ -47,6 +48,12 @@ namespace
 {
 /** @brief Number of failed checks per test that are printed. */
 constexpr int kMaxReportedFailures = 12;
+
+/** @brief Largest motion in degrees of a cluster beyond its inputs in one frame, with 250 ms smoothing. */
+constexpr double kWorstSmoothedStep = 3.0;
+
+/** @brief Largest change in degrees of the angular radius of a cluster in one frame, with 250 ms smoothing. */
+constexpr double kWorstSmoothedRadiusStep = 40.0;
 
 /** @brief Counts and prints the failed checks of one test. */
 class TestContext
@@ -1442,6 +1449,142 @@ void TestCentredInputsShare(TestContext& io_context)
            "input that moved away from the listener did not join the inputs with a direction");
 }
 
+/** @brief Sets the smoothing time of a scenario, including its later parameter changes. */
+void SetSmoothing(Scenario& io_scenario, double in_milliseconds)
+{
+    const float coefficient = SmoothingCoefficient(in_milliseconds, io_scenario.frameSeconds);
+    io_scenario.params.positionSmoothing = coefficient;
+    for (ParamChange& change : io_scenario.changes)
+    {
+        change.params.positionSmoothing = coefficient;
+    }
+}
+
+/** @brief Who is mixed into which cluster in one frame, without the cluster positions. */
+struct MembershipEntry
+{
+    uint64_t key;      ///< Input key.
+    uint32_t cluster;  ///< Cluster ID.
+    float gainStart;   ///< Gain at the start of the frame.
+    float gainEnd;     ///< Gain at the end of the frame.
+};
+
+/** @brief Returns the membership of every frame of a scenario. */
+std::vector<std::vector<MembershipEntry>> CollectMembership(const Scenario& in_scenario)
+{
+    std::vector<std::vector<MembershipEntry>> frames;
+    PlayScenario(in_scenario, RunOptions(), [&](int, const FrameView& in_view, const ClusterParams&) {
+        std::vector<MembershipEntry> entries;
+        for (const ClusterContribution& contribution : in_view.contributions)
+        {
+            MembershipEntry entry;
+            entry.key = in_view.inputs[contribution.input].key;
+            entry.cluster = in_view.clusters[contribution.cluster].id;
+            entry.gainStart = contribution.gainStart;
+            entry.gainEnd = contribution.gainEnd;
+            entries.push_back(entry);
+        }
+        frames.push_back(entries);
+    });
+    return frames;
+}
+
+void TestSmoothingKeepsMembership(TestContext& io_context)
+{
+    for (const char* name : {"battle", "oneshots", "crossing", "bursts", "nearfield"})
+    {
+        Scenario plain = LoadScenario(name);
+        Scenario smoothed = plain;
+        SetSmoothing(smoothed, 250.0);
+        const std::vector<std::vector<MembershipEntry>> expected = CollectMembership(plain);
+        const std::vector<std::vector<MembershipEntry>> actual = CollectMembership(smoothed);
+        for (size_t frame = 0; frame < expected.size(); ++frame)
+        {
+            bool same = expected[frame].size() == actual[frame].size();
+            for (size_t index = 0; same && index < expected[frame].size(); ++index)
+            {
+                const MembershipEntry& first = expected[frame][index];
+                const MembershipEntry& second = actual[frame][index];
+                same = first.key == second.key && first.cluster == second.cluster && first.gainStart == second.gainStart &&
+                       first.gainEnd == second.gainEnd;
+            }
+            EXPECT(io_context, same, "%s frame %zu: smoothing changed which inputs share a cluster", name, frame);
+            if (!same)
+            {
+                break;
+            }
+        }
+    }
+}
+
+void TestSmoothingLimitsSteps(TestContext& io_context)
+{
+    for (const std::string& name : GetScenarioNames())
+    {
+        const Scenario scenario = LoadScenario(name);
+        const ShakeSummary summary = MeasureShake(scenario, 250.0, 0.f);
+        EXPECT(io_context, summary.worstStep <= kWorstSmoothedStep,
+               "%s: a cluster moved %.3f degrees beyond its inputs in one frame with 250 ms smoothing", name.c_str(),
+               summary.worstStep);
+        EXPECT(io_context, summary.worstRadiusStep <= kWorstSmoothedRadiusStep,
+               "%s: the angular radius of a cluster changed by %.3f degrees in one frame with 250 ms smoothing", name.c_str(),
+               summary.worstRadiusStep);
+    }
+}
+
+void TestSmoothingFollowsMovingGroup(TestContext& io_context)
+{
+    Scenario plain = LoadScenario("convoy");
+    std::vector<SourceSpec> steady;
+    for (const SourceSpec& source : plain.sources)
+    {
+        if (source.endFrame == INT_MAX)
+        {
+            steady.push_back(source);
+        }
+    }
+    plain.sources = steady;
+    Scenario smoothed = plain;
+    SetSmoothing(smoothed, 250.0);
+
+    std::vector<ClusterVec3> expected;
+    PlayScenario(plain, RunOptions(), [&](int, const FrameView& in_view, const ClusterParams&) {
+        expected.push_back(in_view.clusters[0].position);
+    });
+    double worst = 0.0;
+    PlayScenario(smoothed, RunOptions(), [&](int in_frame, const FrameView& in_view, const ClusterParams&) {
+        if (in_frame > 60)
+        {
+            worst = std::max(worst, AngleBetween(expected[static_cast<size_t>(in_frame)], in_view.clusters[0].position));
+        }
+    });
+    EXPECT(io_context, worst < 0.05, "a group moving at 60 degrees per second is reported %.3f degrees behind with smoothing", worst);
+}
+
+void TestMaxDistanceLimitsMembers(TestContext& io_context)
+{
+    Scenario scenario = LoadScenario("static");
+    scenario.params.maxDistance = 30.f;
+    const double limit = static_cast<double>(scenario.params.maxDistance) * scenario.params.leaveRatio + 1e-3;
+    PlayScenario(scenario, RunOptions(), [&](int in_frame, const FrameView& in_view, const ClusterParams&) {
+        if (in_frame < scenario.settleFrame)
+        {
+            return;
+        }
+        for (const ClusterContribution& contribution : in_view.contributions)
+        {
+            const ClusterVec3& input = in_view.inputs[contribution.input].position;
+            const ClusterVec3& cluster = in_view.clusters[contribution.cluster].position;
+            const double dx = static_cast<double>(input.x) - cluster.x;
+            const double dy = static_cast<double>(input.y) - cluster.y;
+            const double dz = static_cast<double>(input.z) - cluster.z;
+            const double distance = std::sqrt(dx * dx + dy * dy + dz * dz);
+            EXPECT(io_context, distance <= limit, "frame %d: an input is %.2f from its cluster with maxDistance %.0f", in_frame,
+                   distance, static_cast<double>(scenario.params.maxDistance));
+        }
+    });
+}
+
 /** @brief Test with the name used to select it. */
 struct TestCase
 {
@@ -1469,6 +1612,10 @@ const TestCase kTests[] = {
     {"merge_after_dwell", TestMergeAfterDwell},
     {"merge_waits_for_fading_members", TestMergeWaitsForFadingMembers},
     {"group_change_crossfades", TestGroupChangeCrossfades},
+    {"smoothing_keeps_membership", TestSmoothingKeepsMembership},
+    {"smoothing_limits_steps", TestSmoothingLimitsSteps},
+    {"smoothing_follows_moving_group", TestSmoothingFollowsMovingGroup},
+    {"max_distance_limits_members", TestMaxDistanceLimitsMembers},
 };
 }
 

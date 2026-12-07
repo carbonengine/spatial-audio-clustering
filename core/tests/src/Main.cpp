@@ -35,6 +35,8 @@ void PrintUsage()
         "  cluster_tests scenario <name> [--csv file] [--trace file] [--seed N] [--frames N] [--join-angle D]\n"
         "                         [--shuffle] [--quiet]\n"
         "      prints per-frame metrics of one scenario; --trace writes every frame as JSON for viewer.html\n"
+        "  cluster_tests shake [--smoothing MS] [--max-distance D]\n"
+        "      prints how far clusters move beyond their own inputs in every scenario, without and with smoothing\n"
         "  cluster_tests list\n"
         "      prints the scenario names, default seeds and descriptions\n");
 }
@@ -81,6 +83,10 @@ int main(int in_argc, char** in_argv)
     if (mode == "scenario")
     {
         return RunScenarioMode(args);
+    }
+    if (mode == "shake")
+    {
+        return RunShakeMode(args);
     }
     if (mode == "list")
     {

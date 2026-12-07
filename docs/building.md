@@ -79,7 +79,7 @@ The plug-in version is set in `wwise/SpatialClusteringVersion.h`. Update both th
 
 ## Testing Without a Game
 
-The `core/tests` folder builds a standalone program around `ClusterEngine`. It does not need the Wwise SDK. It contains an assertion test suite, 13 seeded scenarios (static groups, crossing groups, one-shots, jitter, tightly packed groups, near field, passthrough, a space battle and more) and a benchmark.
+The `core/tests` folder builds a standalone program around `ClusterEngine`. It does not need the Wwise SDK. It contains an assertion test suite, 15 seeded scenarios (static groups, crossing groups, one-shots, jitter, tightly packed groups, near field, passthrough, a space battle and more) and a benchmark.
 
 ```
 cmake -S core/tests -B build/tests
@@ -87,9 +87,12 @@ cmake --build build/tests --config Release
 cd build/tests
 ctest -C Release
 Release\cluster_tests bench
+Release\cluster_tests shake
 Release\cluster_tests list
 Release\cluster_tests scenario oneshots --csv oneshots.csv
 ```
+
+`shake` prints how steady the clusters of every scenario are, without and with Smoothing Time: how far clusters move beyond their own inputs, the largest jump in one frame, and how often inputs change cluster. Compare it before and after a change to the clustering.
 
 Run `cluster_tests` with no arguments to see all modes and options. On Linux and macOS the program is in `build/tests` instead of `build/tests/Release`.
 
