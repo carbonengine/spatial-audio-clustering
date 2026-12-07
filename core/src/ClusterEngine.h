@@ -17,6 +17,7 @@
 #pragma once
 
 #include "ClusterAllocator.h"
+#include "ClusterEngineSettings.h"
 #include "ClusterGeometry.h"
 #include "ClusterInputMapper.h"
 #include "ClusterMerger.h"
@@ -68,18 +69,15 @@ public:
     const ClusterContribution& GetContribution(uint32_t in_index) const;
 
 private:
-    /// Fills the reported clusters and contributions, then fades the ghosts by one frame. Ghosts fade
-    /// only here, so that a failed update leaves them as they were.
-    void BuildReport();
+    /// Settles the reported position of every cluster by one frame and fills the reported clusters and
+    /// contributions.
+    void BuildReport(const ClusterEngineSettings& in_settings);
 
     /// Fills the report entry of one cluster.
     void WriteInfo(uint32_t in_cluster, ClusterInfo& out_info) const;
 
     /// Appends the contributions of one cluster, which is reported at the given index.
     void WriteContributions(const ClusterData& in_cluster, uint32_t in_reportIndex);
-
-    /// Fades the ghosts of a cluster by one frame and drops them once they no longer matter.
-    void FadeGhosts(ClusterData& io_cluster) const;
 
     ClusterStore m_store;             ///< Memory and state.
     ClusterGeometry m_geometry;       ///< Cluster positions.

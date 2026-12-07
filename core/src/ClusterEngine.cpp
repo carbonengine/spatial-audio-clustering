@@ -72,7 +72,7 @@ bool ClusterEngine::Update(const ClusterInput* in_pInputs, uint32_t in_numInputs
     m_placement.ProcessLeaves(settings);
     m_placement.PlacePendingInputs(settings);
     m_merger.MergeNearbyClusters(settings);
-    BuildReport();
+    BuildReport(settings);
     m_store.FlushReleasedClusters();
     return true;
 }
@@ -107,7 +107,7 @@ const ClusterContribution& ClusterEngine::GetContribution(uint32_t in_index) con
     return s_empty;
 }
 
-void ClusterEngine::BuildReport()
+void ClusterEngine::BuildReport(const ClusterEngineSettings& in_settings)
 {
     m_store.infoCount = 0;
     m_store.contributionCount = 0;
@@ -122,13 +122,12 @@ void ClusterEngine::BuildReport()
         {
             m_geometry.RefreshCluster(clusterIndex);
         }
+        m_geometry.SettleReportedPosition(cluster, in_settings);
 
         WriteInfo(clusterIndex, m_store.infos[m_store.infoCount]);
         cluster.reported = true;
         WriteContributions(cluster, m_store.infoCount);
         ++m_store.infoCount;
-
-        FadeGhosts(cluster);
     }
 }
 
@@ -164,26 +163,5 @@ void ClusterEngine::WriteContributions(const ClusterData& in_cluster, uint32_t i
         contribution.input = m_store.slots[ClusterStore::SlotOfNode(node)].inputIndex;
         contribution.cluster = in_reportIndex;
         m_store.GetNodeGains(node, contribution.gainStart, contribution.gainEnd);
-    }
-}
-
-void ClusterEngine::FadeGhosts(ClusterData& io_cluster) const
-{
-    const float smoothing = m_store.positionSmoothing;
-    if (smoothing > 0.f)
-    {
-        io_cluster.ghostX *= smoothing;
-        io_cluster.ghostY *= smoothing;
-        io_cluster.ghostZ *= smoothing;
-        io_cluster.ghostRange *= smoothing;
-        io_cluster.ghostWeight *= smoothing;
-    }
-    if (!(smoothing > 0.f) || io_cluster.ghostWeight <= kSmoothingSnap * io_cluster.reportWeight || io_cluster.ghostWeight < kGhostFloor)
-    {
-        io_cluster.ghostX = 0.0;
-        io_cluster.ghostY = 0.0;
-        io_cluster.ghostZ = 0.0;
-        io_cluster.ghostRange = 0.0;
-        io_cluster.ghostWeight = 0.0;
     }
 }

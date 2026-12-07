@@ -20,6 +20,7 @@
 #include "ClusterMath.h"
 
 #include <cfloat>
+#include <cmath>
 
 using namespace ClusterConstants;
 
@@ -49,6 +50,13 @@ ClusterEngineSettings::ClusterEngineSettings(const ClusterParams& in_params)
 
     fadeStep = 1.f / static_cast<float>(ClusterMath::MaxOf(in_params.crossfadeFrames, 1u));
     positionSmoothing = static_cast<float>(ClusterMath::ReadParam(in_params.positionSmoothing, 0.0, 0.0, kMaxSmoothing));
+    offsetStiffness = 0.0;
+    offsetDecay = 0.0;
+    if (positionSmoothing > 0.f)
+    {
+        offsetStiffness = -std::log(static_cast<double>(positionSmoothing)) * kSettleFactor;
+        offsetDecay = std::exp(-offsetStiffness);
+    }
     dwellFrames = in_params.dwellFrames;
     excludePriorityAbove = in_params.excludePriorityAbove;
 }

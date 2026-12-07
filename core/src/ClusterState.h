@@ -27,7 +27,6 @@ struct ClusterSlot
     float dirZ;           ///< Direction Z of the input from the listener.
     float range;          ///< Distance of the input from the listener.
     float logRange;       ///< Base 2 logarithm of the range, or 0 when distance does not count.
-    float presence;       ///< Share with which the input pulls its home cluster's reported position, rising to 1 after it joins.
     double homeShare;     ///< Share the input adds to the decision sums of its home cluster.
     float fadeStart;      ///< Gain in the home cluster at the start of the frame.
     float fadeEnd;        ///< Gain in the home cluster at the end of the frame.
@@ -96,12 +95,24 @@ struct ClusterData
     float reportDirZ;               ///< Direction Z of the reported position.
     float reportRange;              ///< Distance of the reported position from the listener.
     float reportRadius;             ///< Largest angle in degrees between a contributing input and the reported direction.
-    double reportWeight;            ///< Pull of the inputs on the reported position, ghosts excluded.
-    double ghostX;                  ///< Direction X of the inputs that left, each times its fading pull.
-    double ghostY;                  ///< Direction Y of the inputs that left, each times its fading pull.
-    double ghostZ;                  ///< Direction Z of the inputs that left, each times its fading pull.
-    double ghostRange;              ///< Range of the inputs that left, each times its fading pull.
-    double ghostWeight;             ///< Fading pull of the inputs that left.
+    double startX;                  ///< Sum of direction X of the inputs, each times its gain at the start of the frame.
+    double startY;                  ///< Sum of direction Y of the inputs, each times its gain at the start of the frame.
+    double startZ;                  ///< Sum of direction Z of the inputs, each times its gain at the start of the frame.
+    double startRange;              ///< Sum of the ranges of the inputs, each times its gain at the start of the frame.
+    double startWeight;             ///< Sum of the gains of the inputs at the start of the frame.
+    double leftX;                   ///< Direction X of the inputs that ended in this update, each times its last gain.
+    double leftY;                   ///< Direction Y of the inputs that ended in this update, each times its last gain.
+    double leftZ;                   ///< Direction Z of the inputs that ended in this update, each times its last gain.
+    double leftRange;               ///< Range of the inputs that ended in this update, each times its last gain.
+    double leftWeight;              ///< Last gains of the inputs that ended in this update.
+    double offsetX;                 ///< X of the offset from the cluster direction to the reported direction, which settles to 0.
+    double offsetY;                 ///< Y of the offset from the cluster direction to the reported direction.
+    double offsetZ;                 ///< Z of the offset from the cluster direction to the reported direction.
+    double offsetRange;             ///< Offset from the cluster range to the reported range, which settles to 0.
+    double offsetSpeedX;            ///< Change per frame of the X offset.
+    double offsetSpeedY;            ///< Change per frame of the Y offset.
+    double offsetSpeedZ;            ///< Change per frame of the Z offset.
+    double offsetSpeedRange;        ///< Change per frame of the range offset.
 };
 
 /// Entry of the table that maps input keys to slots.

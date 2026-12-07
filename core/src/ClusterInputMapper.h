@@ -31,7 +31,7 @@ public:
     /// When a key appears twice in one frame, the first input wins.
     void MapInputs(const ClusterInput* in_pInputs, uint32_t in_numInputs);
 
-    /// Reads position and exclusion state of every input and ramps up its pull on the reported position.
+    /// Reads position and exclusion state of every input.
     void UpdateSlots(const ClusterInput* in_pInputs, const ClusterEngineSettings& in_settings);
 
     /// Advances every crossfade by one frame and drops finished sources.
@@ -49,9 +49,6 @@ private:
 
     /// Sets direction and range of a slot from an input position and returns the range in double precision.
     static double ReadPosition(ClusterSlot& io_slot, const ClusterVec3& in_position, const ClusterEngineSettings& in_settings);
-
-    /// Moves the pull of a slot one frame closer to 1.
-    static void RampPresence(ClusterSlot& io_slot, const ClusterEngineSettings& in_settings);
 
     ClusterStore& m_store;           ///< Engine state.
     ClusterPlacement& m_placement;   ///< Moves inputs between clusters.

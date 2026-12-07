@@ -50,11 +50,11 @@ void ClusterGeometry::RefreshCluster(uint32_t in_cluster)
     double sumZ = 0.0;
     double sumRange = 0.0;
     double sumWeight = 0.0;
-    double reportX = 0.0;
-    double reportY = 0.0;
-    double reportZ = 0.0;
-    double reportRange = 0.0;
-    double reportWeight = 0.0;
+    double startX = 0.0;
+    double startY = 0.0;
+    double startZ = 0.0;
+    double startRange = 0.0;
+    double startWeight = 0.0;
     uint32_t priority = 0;
     bool excluded = false;
     uint32_t representative = kNone;
@@ -95,14 +95,18 @@ void ClusterGeometry::RefreshCluster(uint32_t in_cluster)
             representative = slot.inputIndex;
         }
 
-        if (smoothing && counts && primary)
+        if (smoothing && counts)
         {
-            const double pull = static_cast<double>(slot.presence);
-            reportX += pull * slot.dirX;
-            reportY += pull * slot.dirY;
-            reportZ += pull * slot.dirZ;
-            reportRange += pull * slot.range;
-            reportWeight += pull;
+            double startShare = static_cast<double>(gainStart);
+            if (primary && slot.placedFrame == m_store.frame)
+            {
+                startShare = 0.0;
+            }
+            startX += startShare * slot.dirX;
+            startY += startShare * slot.dirY;
+            startZ += startShare * slot.dirZ;
+            startRange += startShare * slot.range;
+            startWeight += startShare;
         }
     }
 
@@ -111,6 +115,11 @@ void ClusterGeometry::RefreshCluster(uint32_t in_cluster)
     cluster.sumZ = sumZ;
     cluster.sumRange = sumRange;
     cluster.sumWeight = sumWeight;
+    cluster.startX = startX;
+    cluster.startY = startY;
+    cluster.startZ = startZ;
+    cluster.startRange = startRange;
+    cluster.startWeight = startWeight;
     ApplySums(cluster);
 
     float minDot = 1.f;
@@ -147,54 +156,146 @@ void ClusterGeometry::RefreshCluster(uint32_t in_cluster)
     cluster.excluded = excluded;
     cluster.representative = representative;
     cluster.changed = false;
+}
 
-    if (smoothing)
+void ClusterGeometry::SettleReportedPosition(ClusterData& io_cluster, const ClusterEngineSettings& in_settings) const
+{
+    if (!(in_settings.positionSmoothing > 0.f))
     {
-        UpdateReportedPosition(cluster, reportX, reportY, reportZ, reportRange, reportWeight);
+        ClearOffset(io_cluster);
+        io_cluster.reportDirX = io_cluster.dirX;
+        io_cluster.reportDirY = io_cluster.dirY;
+        io_cluster.reportDirZ = io_cluster.dirZ;
+        io_cluster.reportRange = io_cluster.range;
+        io_cluster.reportRadius = io_cluster.radius;
+        return;
+    }
+
+    StepOffset(io_cluster.offsetX, io_cluster.offsetSpeedX, in_settings);
+    StepOffset(io_cluster.offsetY, io_cluster.offsetSpeedY, in_settings);
+    StepOffset(io_cluster.offsetZ, io_cluster.offsetSpeedZ, in_settings);
+    StepOffset(io_cluster.offsetRange, io_cluster.offsetSpeedRange, in_settings);
+    AddMembershipJump(io_cluster);
+    SnapSmallOffset(io_cluster);
+
+    const double x = io_cluster.dirX + io_cluster.offsetX;
+    const double y = io_cluster.dirY + io_cluster.offsetY;
+    const double z = io_cluster.dirZ + io_cluster.offsetZ;
+    const double length = std::sqrt(x * x + y * y + z * z);
+    if (length > kCancelRatio)
+    {
+        io_cluster.reportDirX = static_cast<float>(x / length);
+        io_cluster.reportDirY = static_cast<float>(y / length);
+        io_cluster.reportDirZ = static_cast<float>(z / length);
     }
     else
     {
-        cluster.reportDirX = cluster.dirX;
-        cluster.reportDirY = cluster.dirY;
-        cluster.reportDirZ = cluster.dirZ;
-        cluster.reportRange = cluster.range;
-        cluster.reportRadius = cluster.radius;
-        cluster.reportWeight = cluster.sumWeight;
+        io_cluster.reportDirX = io_cluster.dirX;
+        io_cluster.reportDirY = io_cluster.dirY;
+        io_cluster.reportDirZ = io_cluster.dirZ;
+    }
+    const double range = ClusterMath::MaxOf(io_cluster.range + io_cluster.offsetRange, 0.0);
+    io_cluster.reportRange = static_cast<float>(ClusterMath::MinOf(range, static_cast<double>(FLT_MAX)));
+
+    const float radius = MeasureReportedRadius(io_cluster);
+    if (io_cluster.reported)
+    {
+        io_cluster.reportRadius += (radius - io_cluster.reportRadius) * (1.f - in_settings.positionSmoothing);
+    }
+    else
+    {
+        io_cluster.reportRadius = radius;
     }
 }
 
-void ClusterGeometry::UpdateReportedPosition(ClusterData& io_cluster, double in_sumX, double in_sumY, double in_sumZ,
-                                             double in_sumRange, double in_sumWeight) const
+void ClusterGeometry::StepOffset(double& io_offset, double& io_speed, const ClusterEngineSettings& in_settings)
 {
-    io_cluster.reportWeight = in_sumWeight;
-    const double totalX = in_sumX + io_cluster.ghostX;
-    const double totalY = in_sumY + io_cluster.ghostY;
-    const double totalZ = in_sumZ + io_cluster.ghostZ;
-    const double totalWeight = in_sumWeight + io_cluster.ghostWeight;
-    if (totalWeight > 0.0)
+    const double pull = io_speed + in_settings.offsetStiffness * io_offset;
+    io_offset = (io_offset + pull) * in_settings.offsetDecay;
+    io_speed = (io_speed - in_settings.offsetStiffness * pull) * in_settings.offsetDecay;
+}
+
+void ClusterGeometry::AddMembershipJump(ClusterData& io_cluster)
+{
+    const double startX = io_cluster.startX + io_cluster.leftX;
+    const double startY = io_cluster.startY + io_cluster.leftY;
+    const double startZ = io_cluster.startZ + io_cluster.leftZ;
+    const double startRange = io_cluster.startRange + io_cluster.leftRange;
+    const double startWeight = io_cluster.startWeight + io_cluster.leftWeight;
+    io_cluster.leftX = 0.0;
+    io_cluster.leftY = 0.0;
+    io_cluster.leftZ = 0.0;
+    io_cluster.leftRange = 0.0;
+    io_cluster.leftWeight = 0.0;
+    if (!(startWeight > 0.0) || !(io_cluster.sumWeight > 0.0))
     {
-        const double length = std::sqrt(totalX * totalX + totalY * totalY + totalZ * totalZ);
-        if (length > kCancelRatio * totalWeight)
-        {
-            io_cluster.reportDirX = static_cast<float>(totalX / length);
-            io_cluster.reportDirY = static_cast<float>(totalY / length);
-            io_cluster.reportDirZ = static_cast<float>(totalZ / length);
-        }
-        const double range = ClusterMath::MaxOf((in_sumRange + io_cluster.ghostRange) / totalWeight, 0.0);
-        io_cluster.reportRange = static_cast<float>(ClusterMath::MinOf(range, static_cast<double>(FLT_MAX)));
+        return;
     }
 
-    float minReportDot = 1.f;
-    for (uint32_t node = io_cluster.head; node != kNone; node = m_store.nodes[node].next)
+    const double startLength = std::sqrt(startX * startX + startY * startY + startZ * startZ);
+    const double endLength = std::sqrt(io_cluster.sumX * io_cluster.sumX + io_cluster.sumY * io_cluster.sumY +
+                                        io_cluster.sumZ * io_cluster.sumZ);
+    if (startLength > kCancelRatio * startWeight && endLength > kCancelRatio * io_cluster.sumWeight)
+    {
+        io_cluster.offsetX += startX / startLength - io_cluster.sumX / endLength;
+        io_cluster.offsetY += startY / startLength - io_cluster.sumY / endLength;
+        io_cluster.offsetZ += startZ / startLength - io_cluster.sumZ / endLength;
+    }
+    io_cluster.offsetRange += startRange / startWeight - io_cluster.sumRange / io_cluster.sumWeight;
+}
+
+void ClusterGeometry::SnapSmallOffset(ClusterData& io_cluster)
+{
+    const double direction = io_cluster.offsetX * io_cluster.offsetX + io_cluster.offsetY * io_cluster.offsetY +
+                             io_cluster.offsetZ * io_cluster.offsetZ + io_cluster.offsetSpeedX * io_cluster.offsetSpeedX +
+                             io_cluster.offsetSpeedY * io_cluster.offsetSpeedY + io_cluster.offsetSpeedZ * io_cluster.offsetSpeedZ;
+    if (direction < kOffsetFloor)
+    {
+        io_cluster.offsetX = 0.0;
+        io_cluster.offsetY = 0.0;
+        io_cluster.offsetZ = 0.0;
+        io_cluster.offsetSpeedX = 0.0;
+        io_cluster.offsetSpeedY = 0.0;
+        io_cluster.offsetSpeedZ = 0.0;
+    }
+    const double range = io_cluster.offsetRange * io_cluster.offsetRange + io_cluster.offsetSpeedRange * io_cluster.offsetSpeedRange;
+    if (range < kOffsetFloor * io_cluster.range * io_cluster.range)
+    {
+        io_cluster.offsetRange = 0.0;
+        io_cluster.offsetSpeedRange = 0.0;
+    }
+}
+
+void ClusterGeometry::ClearOffset(ClusterData& io_cluster)
+{
+    io_cluster.offsetX = 0.0;
+    io_cluster.offsetY = 0.0;
+    io_cluster.offsetZ = 0.0;
+    io_cluster.offsetRange = 0.0;
+    io_cluster.offsetSpeedX = 0.0;
+    io_cluster.offsetSpeedY = 0.0;
+    io_cluster.offsetSpeedZ = 0.0;
+    io_cluster.offsetSpeedRange = 0.0;
+    io_cluster.leftX = 0.0;
+    io_cluster.leftY = 0.0;
+    io_cluster.leftZ = 0.0;
+    io_cluster.leftRange = 0.0;
+    io_cluster.leftWeight = 0.0;
+}
+
+float ClusterGeometry::MeasureReportedRadius(const ClusterData& in_cluster) const
+{
+    float minDot = 1.f;
+    for (uint32_t node = in_cluster.head; node != kNone; node = m_store.nodes[node].next)
     {
         const ClusterSlot& slot = m_store.slots[ClusterStore::SlotOfNode(node)];
         if (HasDirection(slot))
         {
-            minReportDot = ClusterMath::MinOf(minReportDot, slot.dirX * io_cluster.reportDirX + slot.dirY * io_cluster.reportDirY +
-                                                                slot.dirZ * io_cluster.reportDirZ);
+            minDot = ClusterMath::MinOf(minDot, slot.dirX * in_cluster.reportDirX + slot.dirY * in_cluster.reportDirY +
+                                                    slot.dirZ * in_cluster.reportDirZ);
         }
     }
-    io_cluster.reportRadius = static_cast<float>(ClusterMath::AngleFromDot(minReportDot));
+    return static_cast<float>(ClusterMath::AngleFromDot(minDot));
 }
 
 void ClusterGeometry::RefreshHomeRadius(ClusterData& io_cluster) const
@@ -252,19 +353,18 @@ void ClusterGeometry::ApplyShare(ClusterData& io_cluster, const ClusterSlot& in_
     ApplySums(io_cluster);
 }
 
-void ClusterGeometry::AddGhost(ClusterData& io_cluster, const ClusterSlot& in_slot) const
+void ClusterGeometry::AddDeparted(ClusterData& io_cluster, const ClusterSlot& in_slot, float in_gain) const
 {
-    if (!CountsTowardPosition(in_slot, io_cluster))
+    if (!(m_store.positionSmoothing > 0.f) || !CountsTowardPosition(in_slot, io_cluster))
     {
         return;
     }
-    const double pull = static_cast<double>(in_slot.presence);
-    io_cluster.ghostX += pull * in_slot.dirX;
-    io_cluster.ghostY += pull * in_slot.dirY;
-    io_cluster.ghostZ += pull * in_slot.dirZ;
-    io_cluster.ghostRange += pull * in_slot.range;
-    io_cluster.ghostWeight += pull;
-    io_cluster.changed = true;
+    const double gain = static_cast<double>(in_gain);
+    io_cluster.leftX += gain * in_slot.dirX;
+    io_cluster.leftY += gain * in_slot.dirY;
+    io_cluster.leftZ += gain * in_slot.dirZ;
+    io_cluster.leftRange += gain * in_slot.range;
+    io_cluster.leftWeight += gain;
 }
 
 bool ClusterGeometry::HasDirection(const ClusterSlot& in_slot)

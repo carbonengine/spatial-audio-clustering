@@ -159,7 +159,6 @@ void ClusterInputMapper::UpdateSlots(const ClusterInput* in_pInputs, const Clust
         }
 
         const double range = ReadPosition(slot, input.position, in_settings);
-        RampPresence(slot, in_settings);
 
         const bool nearField = in_settings.nearFieldRadius > 0.0 && range < in_settings.nearFieldRadius;
         slot.excluded = !slot.finite || nearField || slot.priority > in_settings.excludePriorityAbove;
@@ -201,22 +200,6 @@ double ClusterInputMapper::ReadPosition(ClusterSlot& io_slot, const ClusterVec3&
         io_slot.logRange = 0.f;
     }
     return range;
-}
-
-void ClusterInputMapper::RampPresence(ClusterSlot& io_slot, const ClusterEngineSettings& in_settings)
-{
-    if (in_settings.positionSmoothing > 0.f)
-    {
-        io_slot.presence = 1.f - (1.f - io_slot.presence) * in_settings.positionSmoothing;
-        if (io_slot.presence > 1.f - kSmoothingSnap)
-        {
-            io_slot.presence = 1.f;
-        }
-    }
-    else
-    {
-        io_slot.presence = 1.f;
-    }
 }
 
 void ClusterInputMapper::AdvanceFades(const ClusterEngineSettings& in_settings)

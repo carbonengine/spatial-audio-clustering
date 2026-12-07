@@ -16,14 +16,18 @@
 
 #pragma once
 
+#include "ClusterEngineSettings.h"
 #include "ClusterStore.h"
 
 /// Computes where each cluster is: its direction, range and radius from the inputs it holds.
 ///
-/// A cluster has two positions. The decision position is the plain average of its inputs and decides
-/// which inputs join, leave and merge. The reported position is the one the caller hears; with
-/// smoothing on, an input's pull on it fades in after the input joins, and the pull of an input that
-/// left stays behind as a "ghost" that fades out.
+/// A cluster has two positions. The decision position is the average of its inputs and decides which
+/// inputs join, leave and merge. The reported position is the one the caller hears. With smoothing off
+/// they are the same. With smoothing on, the reported position is the decision position plus an offset:
+/// whenever inputs join, leave or fade, the decision position jumps, and the offset takes up exactly
+/// that jump, so the reported position stays where it was. The offset then settles to zero like a
+/// critically damped spring, without a sudden start. Inputs that only move add no offset, so a moving
+/// cluster is reported without lag.
 class ClusterGeometry
 {
 public:
@@ -33,8 +37,7 @@ public:
     void RefreshClusters();
 
     /// Recomputes one cluster from the gains of its contributions. The radius covers every contributing
-    /// input with a direction, including ones that do not pull the position. With no pull at all the
-    /// reported position keeps its last value.
+    /// input with a direction, including ones that do not pull the position.
     void RefreshCluster(uint32_t in_cluster);
 
     /// Sets the largest angle and distance between a home input of a cluster and its current position.
@@ -47,8 +50,13 @@ public:
     /// counts can change in between.
     void RemoveDecisionWeight(ClusterData& io_cluster, ClusterSlot& io_slot) const;
 
-    /// Adds an input's pull on the reported position of a cluster it leaves to the cluster's ghost sums.
-    void AddGhost(ClusterData& io_cluster, const ClusterSlot& in_slot) const;
+    /// Remembers an input that ends in this update with the gain it last had in a cluster, so that the
+    /// jump it causes in the decision position can be taken up by the offset.
+    void AddDeparted(ClusterData& io_cluster, const ClusterSlot& in_slot, float in_gain) const;
+
+    /// Advances the reported position and radius of a cluster by one frame. Call once per update, after
+    /// the last RefreshCluster. The reported radius follows the measured one over the smoothing time.
+    void SettleReportedPosition(ClusterData& io_cluster, const ClusterEngineSettings& in_settings) const;
 
     /// Returns true if an input has a usable direction: a finite position away from the listener.
     static bool HasDirection(const ClusterSlot& in_slot);
@@ -64,9 +72,21 @@ private:
     /// Sets direction and range of a cluster from its decision sums.
     static void ApplySums(ClusterData& io_cluster);
 
-    /// Sets the reported direction, range and radius of a cluster from the given pull sums and its ghosts.
-    void UpdateReportedPosition(ClusterData& io_cluster, double in_sumX, double in_sumY, double in_sumZ,
-                                double in_sumRange, double in_sumWeight) const;
+    /// Advances one component of the offset and its speed by one frame of the critically damped spring.
+    static void StepOffset(double& io_offset, double& io_speed, const ClusterEngineSettings& in_settings);
+
+    /// Adds to the offset the jump of the decision position that this update's changes of gain caused:
+    /// the position with the gains from the start of the frame minus the position with the gains at its end.
+    static void AddMembershipJump(ClusterData& io_cluster);
+
+    /// Sets an offset that has all but settled to exactly zero.
+    static void SnapSmallOffset(ClusterData& io_cluster);
+
+    /// Forgets the offset and the inputs that ended.
+    static void ClearOffset(ClusterData& io_cluster);
+
+    /// Returns the largest angle in degrees between a contributing input and the reported direction.
+    float MeasureReportedRadius(const ClusterData& in_cluster) const;
 
     ClusterStore& m_store; ///< Engine state.
 };

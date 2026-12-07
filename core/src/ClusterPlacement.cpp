@@ -287,14 +287,6 @@ void ClusterPlacement::JoinCluster(uint32_t in_slot, uint32_t in_cluster)
     slot.fadeStart = 1.f;
     slot.fadeEnd = 1.f;
     slot.leaveFrames = 0;
-    if (m_store.positionSmoothing > 0.f)
-    {
-        slot.presence = kPresenceStart;
-    }
-    else
-    {
-        slot.presence = 1.f;
-    }
     m_geometry.AddDecisionWeight(cluster, slot);
 }
 
@@ -302,11 +294,6 @@ void ClusterPlacement::StartMove(uint32_t in_slot, uint32_t in_cluster, const Cl
 {
     ClusterSlot& slot = m_store.slots[in_slot];
     const uint32_t from = m_store.nodes[m_store.GetPrimaryNode(in_slot)].cluster;
-    if (m_store.positionSmoothing > 0.f)
-    {
-        m_geometry.AddGhost(m_store.clusters[from], slot);
-        slot.presence = kPresenceStart;
-    }
     m_geometry.RemoveDecisionWeight(m_store.clusters[from], slot);
     m_store.DropHomeInput(from);
     slot.primaryLink ^= 1u;
@@ -336,16 +323,15 @@ void ClusterPlacement::DetachSlot(uint32_t in_slot)
     const uint32_t home = m_store.nodes[primaryNode].cluster;
     if (home != kNone)
     {
-        if (m_store.positionSmoothing > 0.f)
-        {
-            m_geometry.AddGhost(m_store.clusters[home], slot);
-        }
+        m_geometry.AddDeparted(m_store.clusters[home], slot, slot.fadeEnd);
         m_store.DropHomeInput(home);
         m_store.DetachNode(primaryNode);
     }
     if (slot.fading)
     {
-        m_store.DetachNode(m_store.GetSourceNode(in_slot));
+        const uint32_t sourceNode = m_store.GetSourceNode(in_slot);
+        m_geometry.AddDeparted(m_store.clusters[m_store.nodes[sourceNode].cluster], slot, 1.f - slot.fadeEnd);
+        m_store.DetachNode(sourceNode);
     }
     slot.fading = false;
     slot.pending = false;

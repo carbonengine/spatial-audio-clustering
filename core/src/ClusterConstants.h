@@ -39,7 +39,6 @@ const double kDistanceWeightCap = 1e6;        ///< Largest accepted distance wei
 const double kLeaveRatioCap = 1e6;            ///< Largest accepted leave ratio.
 const float kBandSlack = 1e-5f;               ///< Margin added to the direction Z band of the merge partner search.
 const uint64_t kCentredClassBit = 1ull << 32; ///< Merge class bit of clusters of inputs with no direction.
-const float kPresenceStart = 1e-3f;           ///< Pull of an input in the frame it joins when smoothing is on; above 0 so that a cluster started by several new inputs sits between them.
-const float kSmoothingSnap = 1e-3f;           ///< Distance from full pull below which a pull snaps to 1, and share of the remaining pull below which a ghost snaps to 0.
-const double kGhostFloor = 1e-12;             ///< Ghost weight below which a ghost snaps to 0.
+const double kSettleFactor = 4.744 / 3.0;    ///< Turns the smoothing coefficient, which fades 95% within the smoothing time, into the stiffness of a critically damped spring that settles 95% within the same time.
+const double kOffsetFloor = 1e-9;            ///< Squared offset and speed below which a settling offset snaps to 0.
 }

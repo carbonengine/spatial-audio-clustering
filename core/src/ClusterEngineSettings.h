@@ -34,7 +34,9 @@ struct ClusterEngineSettings
     double maxDistanceSq;          ///< Square of maxDistance.
     double leaveDistanceSq;        ///< Square of the distance beyond which a home input starts to leave its cluster; 0 means no limit.
     float fadeStep;                ///< Gain change per frame of a crossfade.
-    float positionSmoothing;       ///< Per-frame coefficient of the pull of inputs on reported positions; 0 when smoothing is off.
+    float positionSmoothing;       ///< Per-frame smoothing coefficient of reported positions; 0 when smoothing is off.
+    double offsetStiffness;        ///< Stiffness per frame of the spring that settles a cluster's reported position after its inputs change.
+    double offsetDecay;            ///< Exponential of minus the stiffness.
     uint32_t dwellFrames;          ///< Frames a change must last before a home input leaves or two clusters merge.
     uint32_t excludePriorityAbove; ///< Inputs with a higher priority are excluded.
 };

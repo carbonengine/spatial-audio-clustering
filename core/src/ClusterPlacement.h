@@ -44,15 +44,13 @@ public:
     /// Adds a placed input to a cluster at full gain.
     void JoinCluster(uint32_t in_slot, uint32_t in_cluster);
 
-    /// Starts a crossfade of a home input from its cluster into another cluster. With smoothing, its
-    /// pull fades out of the old cluster as a ghost and fades into the new one from the start.
+    /// Starts a crossfade of a home input from its cluster into another cluster.
     void StartMove(uint32_t in_slot, uint32_t in_cluster, const ClusterEngineSettings& in_settings);
 
     /// Moves an input placed in this update into another cluster at full gain, without a fade.
     void RehomeNewInput(uint32_t in_slot, uint32_t in_cluster);
 
-    /// Removes an input from its clusters without a fade. The cluster it fades out of, if any, already
-    /// holds it as a ghost since the move started.
+    /// Removes an input from its clusters without a fade.
     void DetachSlot(uint32_t in_slot);
 
     /// Removes an input from its clusters and frees its slot.
