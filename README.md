@@ -10,7 +10,7 @@ Spatial Clustering is a Wwise plug-in that merges audio objects that reach the l
 - **Clustering by direction**: inputs are grouped by their angle from the listener, so the same settings work at any world scale.
 - **Persistent clusters**: inputs stay in their cluster from frame to frame instead of being regrouped every frame.
 - **Crossfaded moves**: an input that changes cluster fades from one to the other, so there are no clicks or jumps.
-- **Output budget**: an optional limit on the number of outputs. Over the limit, the closest clusters merge.
+- **Position by count**: each input counts once, so a cluster sits where most of its inputs are.
 - **Passthrough and exclusions**: ambiences, beds and 2D sounds pass through unchanged, and high-priority or nearby sounds can be kept out of clusters.
 - **Real-time safe**: an update for 512 inputs takes about 20 to 60 µs.
 
@@ -37,7 +37,7 @@ The plug-in ships in the EVE Online and EVE Frontier audio engine. In intense ba
 Scene with 20 ships firing at the player:
 - System audio object consumption is constantly exceeded.
 - Objects are stacked on top of each other, so their labels overlap.
-- No control over which objects are spatialized and which fall back into the main mix.
+- Objects the endpoint cannot take are mixed into the main mix and lose their exact position.
 
 ### With the Plug-in
 ![After Clustering](https://github.com/user-attachments/assets/70c196bf-144b-405e-af78-914b2f76d4c8)
@@ -45,7 +45,7 @@ Scene with 20 ships firing at the player:
 Same scene with the plug-in enabled:
 - System audio object consumption drops to 20 to 24 objects.
 - Each cluster has a clear, distinct position.
-- Without the plug-in, objects over the endpoint's budget fall back into the bed and lose their exact position. With it, every cluster is an audio object at its own position.
+- The plug-in reduces the number of objects by grouping nearby ones. If a scene still needs more objects than the device has, Wwise mixes the rest into the main mix.
 - Sound designers get objects back for other spatialized sounds.
 
 ## Install
@@ -54,7 +54,7 @@ Same scene with the plug-in enabled:
 2. Extract the zip.
 3. In the Wwise Launcher, open **Plug-ins**, choose **Add from directory** and select the `bundle` folder inside the extracted `SpatialClustering_<version>_Wwise<year>.<major>` folder. Then install Spatial Clustering into your Wwise install.
 
-Upgrading from 2.0.0 or earlier? Remove the old plug-in first, see [Upgrading](docs/integration.md#upgrading-from-200-or-earlier). No release for your Wwise version? [Build it from source](docs/building.md).
+Upgrading from 2.0.0 or earlier? Remove the old plug-in first, see [Upgrading](docs/integration.md#upgrading-from-200-or-earlier). Upgrading from 3.x? See [what changed](docs/parameters.md#upgrading-from-3x). No release for your Wwise version? [Build it from source](docs/building.md).
 
 ## Quick Start
 
@@ -64,15 +64,15 @@ Upgrading from 2.0.0 or earlier? Remove the old plug-in first, see [Upgrading](d
    ![Spatial Clustering inserted on an Audio Objects bus in Wwise](https://github.com/user-attachments/assets/88c217c1-87c9-4132-aba8-04eede2d46e1)
 
 3. Route the sounds you want merged to that bus. Mono and stereo sounds with 3D spatialization and Speaker Panning / 3D Spatialization Mix at 100 are clustered. Everything else passes through.
-4. Start with the default settings. Watch the clusters in the Audio Object 3D Viewer, then tune the [parameters](docs/parameters.md). Most scenes only need **Cluster Width**, plus **Object Limit** for a fixed object budget.
+4. Start with the default settings. Watch the clusters in the Audio Object 3D Viewer, then tune the [parameters](docs/parameters.md). Most scenes only need **Cluster Width**. To cap the number of objects, use Wwise itself, see [Object Count](docs/best-practices.md#object-count).
 
    ![Clusters in the Wwise Audio Object profiler views](https://github.com/user-attachments/assets/d46c84bb-196e-4c2a-b932-62920066b516)
 
 ## Documentation
 
 - [How it works](docs/how-it-works.md): which inputs are clustered, how clusters form, move and merge, and performance.
-- [Parameters](docs/parameters.md): ranges, defaults and what each one does.
-- [Best practices](docs/best-practices.md): bus setup and profiling.
+- [Parameters](docs/parameters.md): ranges, defaults, what each one does and upgrading from 3.x.
+- [Best practices](docs/best-practices.md): bus setup, capping the object count and profiling.
 - [Use it in your game](docs/integration.md): linking the runtime plug-in and upgrading from 2.0.0.
 - [Building from source](docs/building.md): toolchain, build, CMake, packaging and debugging.
 

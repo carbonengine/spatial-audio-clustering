@@ -25,6 +25,7 @@ the specific language governing permissions and limitations under the License.
 *******************************************************************************/
 
 #include "SpatialClusteringFX.h"
+#include "ClusterMixer.h"
 #include "../SpatialClusteringConfig.h"
 
 #include <AK/AkWwiseSDKVersion.h>
@@ -48,59 +49,45 @@ AK_IMPLEMENT_PLUGIN_FACTORY(SpatialClusteringFX, AkPluginTypeEffect, SpatialClus
 
 namespace
 {
-    /** @brief Number of inputs and outputs that Init reserves memory for. */
     const AkUInt32 kInitialCapacity = 64;
 
-    /** @brief Time constant in seconds of the input loudness smoothing. */
-    const AkReal32 kLoudnessTimeConstant = 0.05f;
-
-    /** @brief Minimum time in seconds between two monitor messages of the same kind. */
     const AkReal32 kMessageIntervalSeconds = 5.f;
 
-    /** @brief Angular radius in degrees of a cluster whose spread is 1, since a spread of 0.5 covers 180 degrees. */
+    /// A spread of 1 covers an angular radius of 180 degrees.
     const AkReal32 kFullSpreadRadius = 180.f;
 
-    /** @brief Name of passthrough outputs whose input has no name. */
     const char kPassthroughName[] = "Passthrough";
 
-    /** @brief Start of the name of cluster outputs. */
     const char kClusterNamePrefix[] = "Cluster ";
 
-    /** @brief Message posted when the plug-in is not on a bus. */
     const char kNotOnBusMessage[] = "Spatial Clustering only runs on busses. Insert it on an Audio Objects bus.";
 
-    /** @brief Message posted when the bus is not an Audio Objects bus. */
     const char kNotObjectBusMessage[] = "Spatial Clustering is not on an Audio Objects bus, so there is nothing to cluster and the bus signal passes through. Set the bus channel configuration to Audio Objects.";
 
-    /** @brief Message posted when a plug-in service is missing. */
     const char kMissingServiceMessage[] = "Spatial Clustering could not get the hash table service from the sound engine.";
 
-    /** @brief Message posted when output objects cannot be created. */
     const char kCreateFailedMessage[] = "Spatial Clustering could not create output objects, so some inputs are silent.";
 
-    /** @brief Message posted when memory runs out. */
     const char kOutOfMemoryMessage[] = "Spatial Clustering ran out of memory, so some audio may drop out.";
 
-    /** @brief Message posted when the inputs that are left cannot be merged down to the Object Limit. */
-    const char kOverBudgetMessage[] = "Spatial Clustering needs more outputs than the Object Limit allows because the remaining inputs cannot be merged (passthrough inputs, excluded inputs or different custom metadata).";
-
-    /** @brief Returns a value limited to a range. */
     template <typename T>
     T Clamp(T in_value, T in_min, T in_max)
     {
-        return in_value < in_min ? in_min : (in_value > in_max ? in_max : in_value);
+        if (in_value < in_min)
+            return in_min;
+        if (in_value > in_max)
+            return in_max;
+        return in_value;
     }
 
-    /** @brief Converts a time in milliseconds to a number of frames, rounded to the nearest frame. */
     AkUInt32 MillisecondsToFrames(AkReal32 in_fMilliseconds, AkReal32 in_fFrameSeconds)
     {
         return static_cast<AkUInt32>(in_fMilliseconds * 0.001f / in_fFrameSeconds + 0.5f);
     }
 
-    /** @brief Largest number of channels of an input that can be clustered. */
     constexpr AkUInt32 kMaxClusterableChannels = 2;
 
-    /** @brief Returns true for mono and stereo inputs that are fully spatialized in 3D. */
+    /// Mono and stereo inputs that are fully spatialized in 3D.
     bool IsClusterable(const AkAudioObject& in_object, const AkAudioBuffer& in_buffer)
     {
         const AkBehavioralPositioningData& behavioral = in_object.positioning.behavioral;
@@ -111,39 +98,15 @@ namespace
             && behavioral.panSpatMix >= 1.f;
     }
 
-    /**
-     * @brief Returns the gain applied to each channel of an input when it is mixed down to a
-     * mono cluster output: 1 for mono and -3 dB for stereo, the Wwise stereo to mono downmix.
-     */
+    /// Per-channel gain for mixing an input down to mono: -3 dB for stereo, as Wwise does.
     AkReal32 DownmixGain(AkUInt32 in_uNumChannels)
     {
-        return in_uNumChannels > 1 ? 1.f / std::sqrt(static_cast<AkReal32>(in_uNumChannels)) : 1.f;
+        if (in_uNumChannels > 1)
+            return 1.f / std::sqrt(static_cast<AkReal32>(in_uNumChannels));
+        return 1.f;
     }
 
-    /** @brief Returns the RMS level of the mono downmix of a buffer over the valid frames. */
-    AkReal32 ComputeRms(AkAudioBuffer& in_buffer)
-    {
-        const AkUInt32 uFrames = in_buffer.uValidFrames;
-        const AkUInt32 uNumChannels = in_buffer.NumChannels();
-        if (uFrames == 0 || uNumChannels == 0)
-            return 0.f;
-
-        const AkReal32 fGain = DownmixGain(uNumChannels);
-        AkReal32 fSum = 0.f;
-        for (AkUInt32 i = 0; i < uFrames; ++i)
-        {
-            AkReal32 fSample = 0.f;
-            for (AkUInt32 channel = 0; channel < uNumChannels; ++channel)
-                fSample += in_buffer.GetChannel(channel)[i];
-            fSample *= fGain;
-            fSum += fSample * fSample;
-        }
-
-        const AkReal32 fRms = std::sqrt(fSum / static_cast<AkReal32>(uFrames));
-        return std::isfinite(fRms) ? fRms : 0.f;
-    }
-
-    /** @brief Returns a hash of the custom metadata plug-in types that does not depend on their order, or 0 when there is none. */
+    /// Hash of the custom metadata plug-in types, independent of their order. 0 when there are none.
     AkUInt32 HashCustomMetadata(const AkAudioObject& in_object)
     {
         const AkAudioObject::ArrayCustomMetadata& metadata = in_object.arCustomMetadata;
@@ -155,21 +118,18 @@ namespace
             uSum += AkHashMurMurMix64(static_cast<AkUInt64>((*it).pluginID));
 
         const AkUInt32 uHash = static_cast<AkUInt32>(uSum ^ (uSum >> 32));
-        return uHash != 0 ? uHash : 1;
+        if (uHash == 0)
+            return 1;
+        return uHash;
     }
 
-    /** @brief Adds one channel to another with a gain that ramps linearly over the frames. */
-    void MixRamp(const AkSampleType* in_pInput, AkSampleType* io_pOutput, AkUInt32 in_uFrames, AkReal32 in_fGainStart, AkReal32 in_fGainEnd)
+    void ClearBuffer(AkAudioBuffer& io_buffer)
     {
-        if (in_uFrames == 0)
-            return;
-
-        const AkReal32 fStep = (in_fGainEnd - in_fGainStart) / static_cast<AkReal32>(in_uFrames);
-        for (AkUInt32 i = 0; i < in_uFrames; ++i)
-            io_pOutput[i] += in_pInput[i] * (in_fGainStart + fStep * static_cast<AkReal32>(i));
+        const AkUInt32 uNumChannels = io_buffer.NumChannels();
+        for (AkUInt32 channel = 0; channel < uNumChannels; ++channel)
+            AKPLATFORM::AkMemSet(io_buffer.GetChannel(channel), 0, static_cast<AkUInt32>(io_buffer.MaxFrames() * sizeof(AkSampleType)));
     }
 
-    /** @brief Writes "Cluster <id>" into a character array. */
     template <AkUInt32 N>
     void FormatClusterName(AkUInt32 in_uId, char (&out_szName)[N])
     {
@@ -191,18 +151,22 @@ namespace
         out_szName[uLength] = '\0';
     }
 
-    /** @brief Returns the slot of a key in a hash table, or -1 when the key is missing. */
+    /// Returns -1 if the key is missing.
     template <typename ValueType>
     AkInt32 FindSlot(const AK::AkHashTable<AkUInt64, ValueType>& in_table, AkUInt64 in_uKey)
     {
         return AK::HashTable::GetFirstSlotForKey<AkUInt64>(&in_table, in_uKey);
     }
 
-    /** @brief Returns true if a hash table holds memory. */
     bool HasMemory(const AK::AkHashTableBase<AkUInt64>& in_table)
     {
         return in_table.pKeys != nullptr || in_table.uNumReservedEntries != 0;
     }
+}
+
+SpatialClusteringAllocator::SpatialClusteringAllocator()
+    : m_pAllocator(nullptr)
+{
 }
 
 void SpatialClusteringAllocator::Init(AK::IAkPluginMemAlloc* in_pAllocator)
@@ -363,9 +327,9 @@ void SpatialClusteringFX::Execute(const AkAudioObjects& in_objects, const AkAudi
     ++m_uFrame;
 
     const AkUInt32 uExistingOutputs = out_objects.uNumObjects;
-    const AkUInt16 uMaxFrames = in_objects.uNumObjects > 0
-        ? in_objects.ppObjectBuffers[0]->MaxFrames()
-        : m_pContext->GlobalContext()->GetMaxBufferLength();
+    AkUInt16 uMaxFrames = m_pContext->GlobalContext()->GetMaxBufferLength();
+    if (in_objects.uNumObjects > 0)
+        uMaxFrames = in_objects.ppObjectBuffers[0]->MaxFrames();
     UpdateClusterParams(uMaxFrames);
 
     if (!PrepareInputs(in_objects) || !m_engine.Update(m_inputs.Data(), in_objects.uNumObjects, m_clusterParams))
@@ -374,9 +338,6 @@ void SpatialClusteringFX::Execute(const AkAudioObjects& in_objects, const AkAudi
         KeepOutputsSilent(uExistingOutputs);
         return;
     }
-
-    if (m_engine.IsOverBudget())
-        PostRateLimitedMessage(MessageKind_OverBudget, kOverBudgetMessage, AK::Monitor::ErrorLevel_Message);
 
     const AkUInt32 uCreated = CreateOutputs(in_objects);
 
@@ -446,24 +407,30 @@ void SpatialClusteringFX::UpdateClusterParams(AkUInt16 in_uMaxFrames)
     m_uParamsMaxFrames = in_uMaxFrames;
 
     const SpatialClusteringRTPCParams& rtpc = m_pParams->RTPC;
-    const AkReal32 fFrameLength = static_cast<AkReal32>(in_uMaxFrames > 0 ? in_uMaxFrames : 1);
-    const AkReal32 fSampleRate = static_cast<AkReal32>(m_uSampleRate > 0 ? m_uSampleRate : 48000);
+    AkReal32 fFrameLength = 1.f;
+    if (in_uMaxFrames > 0)
+        fFrameLength = static_cast<AkReal32>(in_uMaxFrames);
+    AkReal32 fSampleRate = 48000.f;
+    if (m_uSampleRate > 0)
+        fSampleRate = static_cast<AkReal32>(m_uSampleRate);
     const AkReal32 fFrameSeconds = fFrameLength / fSampleRate;
 
-    // The leave ratio (1.5) and loudness weighting (on) keep the ClusterEngine defaults.
     m_clusterParams.joinAngle = Clamp(rtpc.clusterWidth, 0.f, PARAM_CLUSTER_WIDTH_MAX);
+    m_clusterParams.maxDistance = Clamp(rtpc.maxDistance, 0.f, PARAM_MAX_DISTANCE_MAX);
+    const AkReal32 fSmoothingSeconds = Clamp(rtpc.smoothingTime, 0.f, PARAM_SMOOTHING_TIME_MAX) * 0.001f;
+    m_clusterParams.positionSmoothing = 0.f;
+    if (fSmoothingSeconds > 0.f)
+        m_clusterParams.positionSmoothing = std::exp(-3.f * fFrameSeconds / fSmoothingSeconds);
     m_clusterParams.dwellFrames = MillisecondsToFrames(Clamp(rtpc.holdTime, 0.f, PARAM_HOLD_TIME_MAX), fFrameSeconds);
     const AkUInt32 uCrossfadeFrames = MillisecondsToFrames(Clamp(rtpc.crossfadeTime, 0.f, PARAM_CROSSFADE_TIME_MAX), fFrameSeconds);
-    m_clusterParams.crossfadeFrames = uCrossfadeFrames > 0 ? uCrossfadeFrames : 1;
-    m_clusterParams.maxOutputs = static_cast<uint32_t>(Clamp(rtpc.objectLimit, 0, PARAM_OBJECT_LIMIT_MAX));
+    m_clusterParams.crossfadeFrames = AkMax(uCrossfadeFrames, 1u);
     m_clusterParams.nearFieldRadius = Clamp(rtpc.proximityRadius, 0.f, PARAM_PROXIMITY_RADIUS_MAX);
     m_clusterParams.distanceWeight = Clamp(rtpc.distanceSensitivity, 0.f, 1.f);
     m_clusterParams.excludePriorityAbove = static_cast<uint32_t>(Clamp(rtpc.priorityThreshold, 0, PARAM_PRIORITY_MAX));
-    m_clusterParams.loudnessSmoothing = std::exp(-fFrameSeconds / kLoudnessTimeConstant);
     m_fClusterSpread = Clamp(rtpc.clusterSpread, 0.f, 1.f);
 
     const AkUInt32 uMessageInterval = static_cast<AkUInt32>(kMessageIntervalSeconds / fFrameSeconds);
-    m_uMessageInterval = uMessageInterval > 0 ? uMessageInterval : 1;
+    m_uMessageInterval = AkMax(uMessageInterval, 1u);
 
     m_pParams->m_paramChangeHandler.ResetAllParamChanges();
 }
@@ -487,14 +454,13 @@ bool SpatialClusteringFX::PrepareInputs(const AkAudioObjects& in_objects)
     for (AkUInt32 i = 0; i < uNumInputs; ++i)
     {
         const AkAudioObject& object = *in_objects.ppObjects[i];
-        AkAudioBuffer& buffer = *in_objects.ppObjectBuffers[i];
+        const AkAudioBuffer& buffer = *in_objects.ppObjectBuffers[i];
         const AkVector& position = object.positioning.threeD.xform.Position();
 
         ClusterInput& input = m_inputs[i];
         input.key = object.key;
         input.position = ClusterVec3{ position.X, position.Y, position.Z };
         input.clusterable = IsClusterable(object, buffer);
-        input.loudness = input.clusterable ? ComputeRms(buffer) : 0.f;
         input.priority = static_cast<uint32_t>(Clamp(static_cast<AkInt32>(m_inputPriorities[i]), 0, PARAM_PRIORITY_MAX));
         input.group = HashCustomMetadata(object);
     }
@@ -643,8 +609,10 @@ void SpatialClusteringFX::RegisterOutput(const AkAudioObjects& in_objects, const
     pEntry->channelConfig = in_request.channelConfig;
     pEntry->lastFrame = m_uFrame - 1;
 
-    const char* szInputName = input.objectName.Get();
-    in_pObject->SetName(m_pAllocator, (szInputName != nullptr && szInputName[0] != '\0') ? szInputName : kPassthroughName);
+    const char* szName = input.objectName.Get();
+    if (szName == nullptr || szName[0] == '\0')
+        szName = kPassthroughName;
+    in_pObject->SetName(m_pAllocator, szName);
 }
 
 bool SpatialClusteringFX::FetchOutputs(AkUInt32 in_uExpected)
@@ -699,7 +667,9 @@ bool SpatialClusteringFX::BuildOutputIndex()
 AkUInt32 SpatialClusteringFX::FindOutput(AkAudioObjectID in_key) const
 {
     const AkInt32 iSlot = FindSlot(m_outputIndices, in_key);
-    return iSlot >= 0 ? m_outputIndices.ValueAt(static_cast<AkUInt32>(iSlot)) : kInvalidIndex;
+    if (iSlot < 0)
+        return kInvalidIndex;
+    return m_outputIndices.ValueAt(static_cast<AkUInt32>(iSlot));
 }
 
 void SpatialClusteringFX::ProcessPassthroughs(const AkAudioObjects& in_objects)
@@ -769,19 +739,16 @@ void SpatialClusteringFX::ProcessClusters(const AkAudioObjects& in_objects)
         entry.lastFrame = m_uFrame;
         m_clusterOutputs[c] = uOutput;
 
-        AkAudioBuffer* pOutBuffer = m_outputBuffers[uOutput];
-        const AkUInt32 uNumChannels = pOutBuffer->NumChannels();
-        for (AkUInt32 channel = 0; channel < uNumChannels; ++channel)
-            AKPLATFORM::AkMemSet(pOutBuffer->GetChannel(channel), 0, static_cast<AkUInt32>(pOutBuffer->MaxFrames() * sizeof(AkSampleType)));
+        ClearBuffer(*m_outputBuffers[uOutput]);
 
         AkAudioObject* pOutObject = m_outputObjects[uOutput];
         const AkAudioObject* pRepresentative = in_objects.ppObjects[info.representative];
         pOutObject->positioning = pRepresentative->positioning;
+        Ak3dData& threeD = pOutObject->positioning.threeD;
+        threeD.xform.SetPosition(info.position.x, info.position.y, info.position.z);
         if (info.memberCount > 1)
         {
-            Ak3dData& threeD = pOutObject->positioning.threeD;
             pOutObject->positioning.behavioral.spatMode = AK_SpatializationMode_PositionOnly;
-            threeD.xform.SetPosition(info.position.x, info.position.y, info.position.z);
             threeD.xform.SetOrientation(
                 AK_DEFAULT_LISTENER_FRONT_X, AK_DEFAULT_LISTENER_FRONT_Y, AK_DEFAULT_LISTENER_FRONT_Z,
                 AK_DEFAULT_TOP_X, AK_DEFAULT_TOP_Y, AK_DEFAULT_TOP_Z);
@@ -812,7 +779,7 @@ void SpatialClusteringFX::ProcessClusters(const AkAudioObjects& in_objects)
         const AkUInt32 uNumChannels = pInBuffer->NumChannels();
         const AkReal32 fDownmix = DownmixGain(uNumChannels);
         for (AkUInt32 channel = 0; channel < uNumChannels; ++channel)
-            MixRamp(pInBuffer->GetChannel(channel), pOutBuffer->GetChannel(0), uFrames,
+            ClusterMixer::MixRamp(pInBuffer->GetChannel(channel), pOutBuffer->GetChannel(0), uFrames,
                 contribution.gainStart * fDownmix, contribution.gainEnd * fDownmix);
         if (uFrames > m_clusterValidFrames[contribution.cluster])
             m_clusterValidFrames[contribution.cluster] = uFrames;
@@ -828,7 +795,9 @@ void SpatialClusteringFX::ProcessClusters(const AkAudioObjects& in_objects)
 
         AkAudioBuffer* pOutBuffer = m_outputBuffers[uOutput];
         pOutBuffer->uValidFrames = m_clusterValidFrames[c];
-        pOutBuffer->eState = m_clusterHasData[c] != 0 ? AK_DataReady : AK_NoMoreData;
+        pOutBuffer->eState = AK_NoMoreData;
+        if (m_clusterHasData[c] != 0)
+            pOutBuffer->eState = AK_DataReady;
         m_outputWritten[uOutput] = 1;
     }
 }
@@ -841,9 +810,7 @@ void SpatialClusteringFX::ReleaseUnwrittenOutputs()
             continue;
 
         AkAudioBuffer* pBuffer = m_outputBuffers[i];
-        const AkUInt32 uNumChannels = pBuffer->NumChannels();
-        for (AkUInt32 channel = 0; channel < uNumChannels; ++channel)
-            AKPLATFORM::AkMemSet(pBuffer->GetChannel(channel), 0, static_cast<AkUInt32>(pBuffer->MaxFrames() * sizeof(AkSampleType)));
+        ClearBuffer(*pBuffer);
 
         pBuffer->uValidFrames = 0;
         pBuffer->eState = AK_NoMoreData;
@@ -895,9 +862,7 @@ void SpatialClusteringFX::SilenceOutputs()
     for (AkUInt32 i = 0; i < m_uNumOutputs; ++i)
     {
         AkAudioBuffer* pBuffer = m_outputBuffers[i];
-        const AkUInt32 uNumChannels = pBuffer->NumChannels();
-        for (AkUInt32 channel = 0; channel < uNumChannels; ++channel)
-            AKPLATFORM::AkMemSet(pBuffer->GetChannel(channel), 0, static_cast<AkUInt32>(pBuffer->MaxFrames() * sizeof(AkSampleType)));
+        ClearBuffer(*pBuffer);
 
         pBuffer->uValidFrames = pBuffer->MaxFrames();
         pBuffer->eState = AK_DataReady;

@@ -44,31 +44,18 @@ for the documentation about the plugin xml format
       <!-- Largest angle from the listener between an input and a cluster for the input to join the cluster. -->
       <Property Name="CCP:clusterWidth" DocId="clusterWidth" Type="Real32" SupportRTPCType="Exclusive" DisplayName="Cluster Width (degrees)" DisplayGroup="Clustering">
         <UserInterface Step="0.5" Fine="0.1" Decimals="1" />
-        <DefaultValue>15</DefaultValue>
+        <DefaultValue>10</DefaultValue>
         <AudioEnginePropertyID>0</AudioEnginePropertyID>
         <Restrictions>
           <ValueRestriction>
             <Range Type="Real32">
               <Min>0</Min>
-              <Max>180</Max>
+              <Max>15</Max>
             </Range>
           </ValueRestriction>
         </Restrictions>
       </Property>
-      <!-- Largest number of output objects, passthrough inputs included, where 0 means no limit. -->
-      <Property Name="CCP:objectLimit" DocId="objectLimit" Type="int32" SupportRTPCType="Exclusive" DisplayName="Object Limit (0 = no limit)" DisplayGroup="Clustering">
-        <UserInterface Step="1" Fine="1" Decimals="0" />
-        <DefaultValue>0</DefaultValue>
-        <AudioEnginePropertyID>1</AudioEnginePropertyID>
-        <Restrictions>
-          <ValueRestriction>
-            <Range Type="int32">
-              <Min>0</Min>
-              <Max>512</Max>
-            </Range>
-          </ValueRestriction>
-        </Restrictions>
-      </Property>
+      <!-- AudioEnginePropertyID 1 was the Object Limit, removed in 4.0.0. Never reuse it, since banks from 3.0.0 and 3.1.0 can still set it. -->
       <!-- Inputs with a playback priority above this value are never merged. -->
       <Property Name="CCP:priorityThreshold" DocId="priorityThreshold" Type="int32" SupportRTPCType="Exclusive" DisplayName="Priority Threshold" DisplayGroup="Exclusions">
         <UserInterface Step="1" Fine="1" Decimals="0" />
@@ -149,6 +136,34 @@ for the documentation about the plugin xml format
             <Range Type="Real32">
               <Min>0</Min>
               <Max>1</Max>
+            </Range>
+          </ValueRestriction>
+        </Restrictions>
+      </Property>
+      <!-- Largest distance in game units between an input and a cluster for the input to join it, where 0 means no limit. -->
+      <Property Name="CCP:maxDistance" DocId="maxDistance" Type="Real32" SupportRTPCType="Exclusive" DisplayName="Max Distance (game units, 0 = no limit)" DisplayGroup="Clustering">
+        <UserInterface Step="10" Fine="1" Decimals="0" UIMax="10000" />
+        <DefaultValue>0</DefaultValue>
+        <AudioEnginePropertyID>8</AudioEnginePropertyID>
+        <Restrictions>
+          <ValueRestriction>
+            <Range Type="Real32">
+              <Min>0</Min>
+              <Max>1000000</Max>
+            </Range>
+          </ValueRestriction>
+        </Restrictions>
+      </Property>
+      <!-- Time a cluster takes to glide to its new position and spread when an input starts, stops or moves. -->
+      <Property Name="CCP:smoothingTime" DocId="smoothingTime" Type="Real32" SupportRTPCType="Exclusive" DisplayName="Smoothing Time (ms)" DisplayGroup="Advanced">
+        <UserInterface Step="10" Fine="1" Decimals="0" />
+        <DefaultValue>250</DefaultValue>
+        <AudioEnginePropertyID>9</AudioEnginePropertyID>
+        <Restrictions>
+          <ValueRestriction>
+            <Range Type="Real32">
+              <Min>0</Min>
+              <Max>2000</Max>
             </Range>
           </ValueRestriction>
         </Restrictions>

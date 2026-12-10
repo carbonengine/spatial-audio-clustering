@@ -58,6 +58,18 @@ endif()
 set(SPATIALCLUSTERING_RUNTIME_SOURCES
     core/src/ClusterEngine.cpp
     core/src/ClusterEngine.h
+    core/src/ClusterGeometry.cpp
+    core/src/ClusterGeometry.h
+    core/src/ClusterMath.cpp
+    core/src/ClusterMath.h
+    core/src/ClusterMembership.cpp
+    core/src/ClusterMembership.h
+    core/src/ClusterMixer.cpp
+    core/src/ClusterMixer.h
+    core/src/ClusterStore.cpp
+    core/src/ClusterStore.h
+    core/src/ClusterTypes.cpp
+    core/src/ClusterTypes.h
     wwise/SoundEnginePlugin/SpatialClusteringFX.cpp
     wwise/SoundEnginePlugin/SpatialClusteringFX.h
     wwise/SoundEnginePlugin/SpatialClusteringFXParams.cpp

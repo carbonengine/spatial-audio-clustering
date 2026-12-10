@@ -33,10 +33,8 @@ the specific language governing permissions and limitations under the License.
 
 namespace
 {
-    /** @brief Default values of the parameters that RTPCs can drive. */
-    const SpatialClusteringRTPCParams kDefaultRTPCParams = { 15.f, 0, 100, 0.f, 200.f, 50.f, 0.f, 1.f };
+    const SpatialClusteringRTPCParams kDefaultRTPCParams = { 10.f, 100, 0.f, 200.f, 50.f, 0.f, 1.f, 0.f, 250.f };
 
-    /** @brief Returns true if every real parameter is a finite number. */
     bool AreFinite(const SpatialClusteringRTPCParams& in_params)
     {
         return std::isfinite(in_params.clusterWidth)
@@ -44,10 +42,11 @@ namespace
             && std::isfinite(in_params.holdTime)
             && std::isfinite(in_params.crossfadeTime)
             && std::isfinite(in_params.distanceSensitivity)
-            && std::isfinite(in_params.clusterSpread);
+            && std::isfinite(in_params.clusterSpread)
+            && std::isfinite(in_params.maxDistance)
+            && std::isfinite(in_params.smoothingTime);
     }
 
-    /** @brief Reads a value sent as a float and returns false if it is missing or not finite. */
     bool ReadReal(const void* in_pValue, AkUInt32 in_ulParamSize, AkReal32& out_value)
     {
         if (in_pValue == nullptr || in_ulParamSize < sizeof(AkReal32))
@@ -62,10 +61,13 @@ namespace
         return true;
     }
 
-    /** @brief Rounds a float to the nearest integer between 0 and a limit. */
     AkInt32 RoundToRange(AkReal32 in_value, AkReal32 in_limit)
     {
-        const AkReal32 clamped = in_value < 0.f ? 0.f : (in_value > in_limit ? in_limit : in_value);
+        AkReal32 clamped = in_value;
+        if (clamped < 0.f)
+            clamped = 0.f;
+        if (clamped > in_limit)
+            clamped = in_limit;
         return static_cast<AkInt32>(clamped + 0.5f);
     }
 }
@@ -96,7 +98,6 @@ AKRESULT SpatialClusteringFXParams::Init(AK::IAkPluginMemAlloc* in_pAllocator, c
 
     if (in_ulBlockSize == 0)
     {
-        // Initialize default parameters here
         RTPC = kDefaultRTPCParams;
         m_paramChangeHandler.SetAllParamChanges();
         return AK_Success;
@@ -113,21 +114,31 @@ AKRESULT SpatialClusteringFXParams::Term(AK::IAkPluginMemAlloc* in_pAllocator)
 
 AKRESULT SpatialClusteringFXParams::SetParamsBlock(const void* in_pParamsBlock, AkUInt32 in_ulBlockSize)
 {
-    if (in_pParamsBlock == nullptr || in_ulBlockSize != PARAMS_BLOCK_SIZE)
+    const bool bIs3_0 = in_ulBlockSize == PARAMS_BLOCK_SIZE_3_0;
+    const bool bIs3_1 = in_ulBlockSize == PARAMS_BLOCK_SIZE_3_1;
+    if (in_pParamsBlock == nullptr || (in_ulBlockSize != PARAMS_BLOCK_SIZE && !bIs3_0 && !bIs3_1))
         return AK_InvalidParameter;
 
     AKRESULT eResult = AK_Success;
     AkUInt8* pParamsBlock = (AkUInt8*)in_pParamsBlock;
 
-    SpatialClusteringRTPCParams rtpc;
+    SpatialClusteringRTPCParams rtpc = kDefaultRTPCParams;
     rtpc.clusterWidth = READBANKDATA(AkReal32, pParamsBlock, in_ulBlockSize);
-    rtpc.objectLimit = READBANKDATA(AkInt32, pParamsBlock, in_ulBlockSize);
+    if (bIs3_0 || bIs3_1)
+    {
+        SKIPBANKDATA(AkInt32, pParamsBlock, in_ulBlockSize);
+    }
     rtpc.priorityThreshold = READBANKDATA(AkInt32, pParamsBlock, in_ulBlockSize);
     rtpc.proximityRadius = READBANKDATA(AkReal32, pParamsBlock, in_ulBlockSize);
     rtpc.holdTime = READBANKDATA(AkReal32, pParamsBlock, in_ulBlockSize);
     rtpc.crossfadeTime = READBANKDATA(AkReal32, pParamsBlock, in_ulBlockSize);
     rtpc.distanceSensitivity = READBANKDATA(AkReal32, pParamsBlock, in_ulBlockSize);
     rtpc.clusterSpread = READBANKDATA(AkReal32, pParamsBlock, in_ulBlockSize);
+    if (!bIs3_0)
+    {
+        rtpc.maxDistance = READBANKDATA(AkReal32, pParamsBlock, in_ulBlockSize);
+        rtpc.smoothingTime = READBANKDATA(AkReal32, pParamsBlock, in_ulBlockSize);
+    }
     CHECKBANKDATASIZE(in_ulBlockSize, eResult);
 
     if (!AreFinite(rtpc))
@@ -143,7 +154,6 @@ AKRESULT SpatialClusteringFXParams::SetParam(AkPluginParamID in_paramID, const v
 {
     AkReal32 value = 0.f;
 
-    // Handle parameter change here
     switch (in_paramID)
     {
     case PARAM_CLUSTER_WIDTH_ID:
@@ -161,11 +171,8 @@ AKRESULT SpatialClusteringFXParams::SetParam(AkPluginParamID in_paramID, const v
             return AK_InvalidParameter;
         RTPC.crossfadeTime = value;
         break;
-    case PARAM_OBJECT_LIMIT_ID:
-        if (!ReadReal(in_pValue, in_ulParamSize, value))
-            return AK_InvalidParameter;
-        RTPC.objectLimit = RoundToRange(value, static_cast<AkReal32>(PARAM_OBJECT_LIMIT_MAX));
-        break;
+    case PARAM_RETIRED_OBJECT_LIMIT_ID:
+        return AK_Success;
     case PARAM_PROXIMITY_RADIUS_ID:
         if (!ReadReal(in_pValue, in_ulParamSize, value))
             return AK_InvalidParameter;
@@ -185,6 +192,16 @@ AKRESULT SpatialClusteringFXParams::SetParam(AkPluginParamID in_paramID, const v
         if (!ReadReal(in_pValue, in_ulParamSize, value))
             return AK_InvalidParameter;
         RTPC.clusterSpread = value;
+        break;
+    case PARAM_MAX_DISTANCE_ID:
+        if (!ReadReal(in_pValue, in_ulParamSize, value))
+            return AK_InvalidParameter;
+        RTPC.maxDistance = value;
+        break;
+    case PARAM_SMOOTHING_TIME_ID:
+        if (!ReadReal(in_pValue, in_ulParamSize, value))
+            return AK_InvalidParameter;
+        RTPC.smoothingTime = value;
         break;
     default:
         return AK_InvalidParameter;
