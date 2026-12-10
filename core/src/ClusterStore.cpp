@@ -16,12 +16,237 @@
 
 #include "ClusterStore.h"
 
-#include "ClusterConstants.h"
 #include "ClusterMath.h"
 
+#include <cfloat>
+#include <cmath>
 #include <cstring>
 
 using namespace ClusterConstants;
+
+bool ClusterPendingOrder::operator()(const ClusterPendingEntry& in_first, const ClusterPendingEntry& in_second) const
+{
+    if (in_first.key != in_second.key)
+    {
+        return in_first.key < in_second.key;
+    }
+    return in_first.index < in_second.index;
+}
+
+ClusterEngineSettings::ClusterEngineSettings(const ClusterParams& in_params)
+{
+    const double leaveRatio = ClusterMath::ReadParam(in_params.leaveRatio, 1.0, 1.0, kLeaveRatioCap);
+    const double distanceWeight = ClusterMath::ReadParam(in_params.distanceWeight, 0.0, 0.0, kDistanceWeightCap);
+
+    joinAngle = ClusterMath::ReadParam(in_params.joinAngle, 0.0, 0.0, 180.0);
+    leaveAngle = joinAngle * leaveRatio;
+    cosJoin = ClusterMath::CosineLimit(joinAngle);
+    cosLeave = ClusterMath::CosineLimit(leaveAngle);
+    distanceScale = distanceWeight * joinAngle;
+
+    if (ClusterMath::IsPositiveInfinity(in_params.nearFieldRadius))
+    {
+        nearFieldRadius = DBL_MAX;
+    }
+    else
+    {
+        nearFieldRadius = ClusterMath::ReadParam(in_params.nearFieldRadius, 0.0, 0.0, FLT_MAX);
+    }
+
+    maxDistance = ClusterMath::ReadParam(in_params.maxDistance, 0.0, 0.0, FLT_MAX);
+    maxDistanceSq = maxDistance * maxDistance;
+    leaveDistanceSq = maxDistance * leaveRatio * maxDistance * leaveRatio;
+
+    fadeStep = 1.f / static_cast<float>(ClusterMath::MaxOf(in_params.crossfadeFrames, 1u));
+    positionSmoothing = static_cast<float>(ClusterMath::ReadParam(in_params.positionSmoothing, 0.0, 0.0, kMaxSmoothing));
+    offsetStiffness = 0.0;
+    offsetDecay = 0.0;
+    if (positionSmoothing > 0.f)
+    {
+        offsetStiffness = -std::log(static_cast<double>(positionSmoothing)) * kSettleFactor;
+        offsetDecay = std::exp(-offsetStiffness);
+    }
+    dwellFrames = in_params.dwellFrames;
+    excludePriorityAbove = in_params.excludePriorityAbove;
+}
+
+ClusterIndexPool::ClusterIndexPool()
+    : m_pWords(nullptr)
+    , m_capacity(0)
+{
+}
+
+void ClusterIndexPool::SetStorage(uint64_t* in_pWords, uint32_t in_capacity)
+{
+    m_pWords = in_pWords;
+    m_capacity = in_capacity;
+}
+
+uint32_t ClusterIndexPool::WordCount(uint32_t in_capacity)
+{
+    return (in_capacity + 63u) / 64u;
+}
+
+void ClusterIndexPool::Clear()
+{
+    const uint32_t wordCount = WordCount(m_capacity);
+    for (uint32_t word = 0; word < wordCount; ++word)
+    {
+        m_pWords[word] = 0;
+    }
+}
+
+void ClusterIndexPool::MarkFree(uint32_t in_index)
+{
+    m_pWords[in_index / 64u] |= 1ull << (in_index % 64u);
+}
+
+uint32_t ClusterIndexPool::TakeLowest()
+{
+    const uint32_t wordCount = WordCount(m_capacity);
+    for (uint32_t word = 0; word < wordCount; ++word)
+    {
+        if (m_pWords[word] != 0)
+        {
+            const uint32_t bit = LowestSetBit(m_pWords[word]);
+            m_pWords[word] &= ~(1ull << bit);
+            return word * 64u + bit;
+        }
+    }
+    return kNone;
+}
+
+uint32_t ClusterIndexPool::LowestSetBit(uint64_t in_word)
+{
+    uint32_t bit = 0;
+    if ((in_word & 0xFFFFFFFFull) == 0)
+    {
+        bit += 32;
+        in_word >>= 32;
+    }
+    if ((in_word & 0xFFFFull) == 0)
+    {
+        bit += 16;
+        in_word >>= 16;
+    }
+    if ((in_word & 0xFFull) == 0)
+    {
+        bit += 8;
+        in_word >>= 8;
+    }
+    if ((in_word & 0xFull) == 0)
+    {
+        bit += 4;
+        in_word >>= 4;
+    }
+    if ((in_word & 0x3ull) == 0)
+    {
+        bit += 2;
+        in_word >>= 2;
+    }
+    if ((in_word & 0x1ull) == 0)
+    {
+        bit += 1;
+    }
+    return bit;
+}
+
+ClusterKeyTable::ClusterKeyTable()
+    : m_pEntries(nullptr)
+    , m_mask(0)
+{
+}
+
+void ClusterKeyTable::SetStorage(ClusterHashEntry* in_pEntries, uint32_t in_capacity)
+{
+    m_pEntries = in_pEntries;
+    m_mask = 0;
+    if (in_capacity > 0)
+    {
+        m_mask = in_capacity - 1u;
+    }
+}
+
+void ClusterKeyTable::Clear()
+{
+    if (m_pEntries == nullptr)
+    {
+        return;
+    }
+    for (uint32_t entry = 0; entry <= m_mask; ++entry)
+    {
+        m_pEntries[entry].slot = kNone;
+    }
+}
+
+uint32_t ClusterKeyTable::Find(uint64_t in_key) const
+{
+    if (m_pEntries == nullptr)
+    {
+        return kNone;
+    }
+    uint32_t entry = HomeOf(in_key);
+    while (m_pEntries[entry].slot != kNone)
+    {
+        if (m_pEntries[entry].key == in_key)
+        {
+            return m_pEntries[entry].slot;
+        }
+        entry = (entry + 1u) & m_mask;
+    }
+    return kNone;
+}
+
+void ClusterKeyTable::Insert(uint64_t in_key, uint32_t in_slot)
+{
+    uint32_t entry = HomeOf(in_key);
+    while (m_pEntries[entry].slot != kNone)
+    {
+        entry = (entry + 1u) & m_mask;
+    }
+    m_pEntries[entry].key = in_key;
+    m_pEntries[entry].slot = in_slot;
+}
+
+void ClusterKeyTable::Remove(uint64_t in_key)
+{
+    uint32_t hole = HomeOf(in_key);
+    while (m_pEntries[hole].slot != kNone && m_pEntries[hole].key != in_key)
+    {
+        hole = (hole + 1u) & m_mask;
+    }
+    if (m_pEntries[hole].slot == kNone)
+    {
+        return;
+    }
+    uint32_t entry = hole;
+    for (;;)
+    {
+        entry = (entry + 1u) & m_mask;
+        if (m_pEntries[entry].slot == kNone)
+        {
+            break;
+        }
+        const uint32_t home = HomeOf(m_pEntries[entry].key);
+        const uint32_t distanceFromHome = (entry - home) & m_mask;
+        const uint32_t distanceFromHole = (entry - hole) & m_mask;
+        if (distanceFromHome >= distanceFromHole)
+        {
+            m_pEntries[hole] = m_pEntries[entry];
+            hole = entry;
+        }
+    }
+    m_pEntries[hole].slot = kNone;
+}
+
+uint32_t ClusterKeyTable::HomeOf(uint64_t in_key) const
+{
+    uint64_t mixed = in_key + 0x9E3779B97F4A7C15ull;
+    mixed = (mixed ^ (mixed >> 30)) * 0xBF58476D1CE4E5B9ull;
+    mixed = (mixed ^ (mixed >> 27)) * 0x94D049BB133111EBull;
+    mixed = mixed ^ (mixed >> 31);
+    return static_cast<uint32_t>(mixed) & m_mask;
+}
 
 ClusterStore::ClusterStore()
     : slots(nullptr)

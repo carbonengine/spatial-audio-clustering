@@ -16,7 +16,6 @@
 
 #pragma once
 
-#include "ClusterEngineSettings.h"
 #include "ClusterStore.h"
 
 /// Computes the position and radius of each cluster.

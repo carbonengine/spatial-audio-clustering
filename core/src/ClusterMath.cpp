@@ -16,8 +16,6 @@
 
 #include "ClusterMath.h"
 
-#include "ClusterConstants.h"
-
 #include <cmath>
 #include <cstring>
 
@@ -98,4 +96,18 @@ uint32_t ClusterMath::FloatBits(float in_value)
     uint32_t bits = 0;
     memcpy(&bits, &in_value, sizeof(bits));
     return bits;
+}
+
+ClusterValueOrder::ClusterValueOrder(const float* in_pValues)
+    : m_pValues(in_pValues)
+{
+}
+
+bool ClusterValueOrder::operator()(uint32_t in_first, uint32_t in_second) const
+{
+    if (m_pValues[in_first] < m_pValues[in_second])
+    {
+        return true;
+    }
+    return m_pValues[in_first] == m_pValues[in_second] && in_first < in_second;
 }

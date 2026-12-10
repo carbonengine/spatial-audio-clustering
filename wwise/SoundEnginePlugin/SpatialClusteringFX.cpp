@@ -164,6 +164,30 @@ namespace
     }
 }
 
+SpatialClusteringAllocator::SpatialClusteringAllocator()
+    : m_pAllocator(nullptr)
+{
+}
+
+void SpatialClusteringAllocator::Init(AK::IAkPluginMemAlloc* in_pAllocator)
+{
+    m_pAllocator = in_pAllocator;
+}
+
+void* SpatialClusteringAllocator::Alloc(size_t in_size)
+{
+    if (m_pAllocator == nullptr)
+        return nullptr;
+
+    return AK_PLUGIN_ALLOC(m_pAllocator, in_size);
+}
+
+void SpatialClusteringAllocator::Free(void* in_pBlock)
+{
+    if (m_pAllocator != nullptr && in_pBlock != nullptr)
+        AK_PLUGIN_FREE(m_pAllocator, in_pBlock);
+}
+
 SpatialClusteringFX::SpatialClusteringFX()
     : m_pParams(nullptr)
     , m_pAllocator(nullptr)

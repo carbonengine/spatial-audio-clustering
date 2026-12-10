@@ -16,17 +16,18 @@
 
 #include "ClusterEngine.h"
 
-#include "ClusterConstants.h"
-#include "ClusterEngineSettings.h"
+#include "ClusterMath.h"
+
+#include <cfloat>
+#include <cmath>
+#include <cstring>
 
 using namespace ClusterConstants;
 
 ClusterEngine::ClusterEngine()
     : m_store()
     , m_geometry(m_store)
-    , m_placement(m_store, m_geometry)
-    , m_inputMapper(m_store, m_placement)
-    , m_merger(m_store, m_geometry, m_placement)
+    , m_membership(m_store, m_geometry)
 {
 }
 
@@ -65,13 +66,13 @@ bool ClusterEngine::Update(const ClusterInput* in_pInputs, uint32_t in_numInputs
     ++m_store.frame;
     m_store.positionSmoothing = settings.positionSmoothing;
 
-    m_inputMapper.MapInputs(in_pInputs, in_numInputs);
-    m_inputMapper.UpdateSlots(in_pInputs, settings);
-    m_inputMapper.AdvanceFades(settings);
+    MapInputs(in_pInputs, in_numInputs);
+    UpdateSlots(in_pInputs, settings);
+    m_membership.AdvanceFades(settings);
     m_geometry.RefreshClusters();
-    m_placement.ProcessLeaves(settings);
-    m_placement.PlacePendingInputs(settings);
-    m_merger.MergeNearbyClusters(settings);
+    m_membership.ProcessLeaves(settings);
+    m_membership.PlacePendingInputs(settings);
+    m_membership.MergeNearbyClusters(settings);
     BuildReport(settings);
     m_store.FlushReleasedClusters();
     return true;
@@ -105,6 +106,176 @@ const ClusterContribution& ClusterEngine::GetContribution(uint32_t in_index) con
         return m_store.contributions[in_index];
     }
     return s_empty;
+}
+
+void ClusterEngine::MapInputs(const ClusterInput* in_pInputs, uint32_t in_numInputs)
+{
+    m_store.pendingCount = 0;
+    for (uint32_t inputIndex = 0; inputIndex < in_numInputs; ++inputIndex)
+    {
+        const uint64_t key = in_pInputs[inputIndex].key;
+        const uint32_t slotIndex = m_store.keyTable.Find(key);
+        if (slotIndex == kNone)
+        {
+            AddPending(key, inputIndex);
+            continue;
+        }
+        ClusterSlot& slot = m_store.slots[slotIndex];
+        if (slot.seenFrame == m_store.frame)
+        {
+            continue;
+        }
+        slot.seenFrame = m_store.frame;
+        slot.inputIndex = inputIndex;
+    }
+
+    for (uint32_t slotIndex = 0; slotIndex < m_store.slotEnd; ++slotIndex)
+    {
+        ClusterSlot& slot = m_store.slots[slotIndex];
+        if (!slot.active)
+        {
+            continue;
+        }
+        if (slot.seenFrame != m_store.frame)
+        {
+            m_membership.ReleaseSlot(slotIndex);
+            continue;
+        }
+        const ClusterInput& input = in_pInputs[slot.inputIndex];
+        slot.group = input.group;
+        if (slot.clusterable != input.clusterable)
+        {
+            m_membership.DetachSlot(slotIndex);
+            slot.clusterable = input.clusterable;
+            if (slot.clusterable)
+            {
+                AddPending(slot.key, slot.inputIndex);
+            }
+        }
+    }
+
+    ClusterMath::HeapSort(m_store.pending, m_store.pendingCount, ClusterPendingOrder());
+    AssignPendingSlots(in_pInputs);
+}
+
+void ClusterEngine::AddPending(uint64_t in_key, uint32_t in_inputIndex)
+{
+    ClusterPendingEntry& entry = m_store.pending[m_store.pendingCount];
+    entry.key = in_key;
+    entry.index = in_inputIndex;
+    ++m_store.pendingCount;
+}
+
+void ClusterEngine::AssignPendingSlots(const ClusterInput* in_pInputs)
+{
+    uint32_t written = 0;
+    bool hasPrevious = false;
+    uint64_t previousKey = 0;
+    for (uint32_t read = 0; read < m_store.pendingCount; ++read)
+    {
+        const uint32_t inputIndex = m_store.pending[read].index;
+        const ClusterInput& input = in_pInputs[inputIndex];
+        if (hasPrevious && input.key == previousKey)
+        {
+            continue;
+        }
+        hasPrevious = true;
+        previousKey = input.key;
+
+        uint32_t slotIndex = m_store.keyTable.Find(input.key);
+        if (slotIndex == kNone)
+        {
+            slotIndex = m_store.AllocateSlot();
+            InitSlot(slotIndex, inputIndex, input);
+            m_store.keyTable.Insert(input.key, slotIndex);
+        }
+        ClusterSlot& slot = m_store.slots[slotIndex];
+        if (!slot.clusterable)
+        {
+            continue;
+        }
+        slot.pending = true;
+        m_store.pending[written].key = slot.key;
+        m_store.pending[written].index = slotIndex;
+        ++written;
+    }
+    m_store.pendingCount = written;
+}
+
+void ClusterEngine::InitSlot(uint32_t in_slot, uint32_t in_inputIndex, const ClusterInput& in_input)
+{
+    ClusterSlot& slot = m_store.slots[in_slot];
+    memset(&slot, 0, sizeof(ClusterSlot));
+    slot.key = in_input.key;
+    slot.dirZ = 1.f;
+    slot.fadeStart = 1.f;
+    slot.fadeEnd = 1.f;
+    slot.inputIndex = in_inputIndex;
+    slot.seenFrame = m_store.frame;
+    slot.priority = in_input.priority;
+    slot.group = in_input.group;
+    slot.active = true;
+    slot.clusterable = in_input.clusterable;
+}
+
+void ClusterEngine::UpdateSlots(const ClusterInput* in_pInputs, const ClusterEngineSettings& in_settings)
+{
+    for (uint32_t slotIndex = 0; slotIndex < m_store.slotEnd; ++slotIndex)
+    {
+        ClusterSlot& slot = m_store.slots[slotIndex];
+        if (!slot.active)
+        {
+            continue;
+        }
+        const ClusterInput& input = in_pInputs[slot.inputIndex];
+        slot.priority = input.priority;
+        if (!slot.clusterable)
+        {
+            continue;
+        }
+
+        const double range = ReadPosition(slot, input.position, in_settings);
+
+        const bool nearField = in_settings.nearFieldRadius > 0.0 && range < in_settings.nearFieldRadius;
+        slot.excluded = !slot.finite || nearField || slot.priority > in_settings.excludePriorityAbove;
+    }
+}
+
+double ClusterEngine::ReadPosition(ClusterSlot& io_slot, const ClusterVec3& in_position, const ClusterEngineSettings& in_settings)
+{
+    double range = 0.0;
+    io_slot.centred = false;
+    io_slot.finite = ClusterMath::IsFinitePosition(in_position);
+    if (io_slot.finite)
+    {
+        const double x = in_position.x;
+        const double y = in_position.y;
+        const double z = in_position.z;
+        range = std::sqrt(x * x + y * y + z * z);
+        if (range < kMinRange)
+        {
+            io_slot.centred = true;
+            io_slot.dirX = 0.f;
+            io_slot.dirY = 0.f;
+            io_slot.dirZ = 1.f;
+        }
+        else
+        {
+            io_slot.dirX = static_cast<float>(x / range);
+            io_slot.dirY = static_cast<float>(y / range);
+            io_slot.dirZ = static_cast<float>(z / range);
+        }
+    }
+    io_slot.range = static_cast<float>(ClusterMath::MinOf(range, static_cast<double>(FLT_MAX)));
+    if (in_settings.distanceScale > 0.0)
+    {
+        io_slot.logRange = ClusterMath::LogRange(io_slot.range);
+    }
+    else
+    {
+        io_slot.logRange = 0.f;
+    }
+    return range;
 }
 
 void ClusterEngine::BuildReport(const ClusterEngineSettings& in_settings)

@@ -72,3 +72,15 @@ struct ClusterContribution
     float gainStart;
     float gainEnd;
 };
+
+/// Memory interface the cluster engine allocates through.
+class ClusterAllocator
+{
+public:
+    virtual ~ClusterAllocator() {}
+
+    /// Returns nullptr on failure.
+    virtual void* Alloc(size_t in_size) = 0;
+
+    virtual void Free(void* in_pBlock) = 0;
+};

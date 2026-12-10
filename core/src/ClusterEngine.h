@@ -16,22 +16,14 @@
 
 #pragma once
 
-#include "ClusterAllocator.h"
-#include "ClusterEngineSettings.h"
 #include "ClusterGeometry.h"
-#include "ClusterInputMapper.h"
-#include "ClusterMerger.h"
-#include "ClusterPlacement.h"
+#include "ClusterMembership.h"
 #include "ClusterStore.h"
 #include "ClusterTypes.h"
 
 /// Groups input objects into persistent clusters by direction from the listener.
-/// An update runs these steps in order:
-///   ClusterInputMapper  matches inputs to slots and reads their positions
-///   ClusterGeometry     computes cluster positions
-///   ClusterPlacement    moves inputs that left their cluster and places new ones
-///   ClusterMerger       merges clusters that stayed close
-/// All state lives in ClusterStore.
+/// An update matches the inputs to slots, then ClusterMembership decides which cluster each input is in
+/// and ClusterGeometry computes the cluster positions. All state lives in ClusterStore.
 class ClusterEngine
 {
 public:
@@ -57,13 +49,25 @@ public:
     const ClusterContribution& GetContribution(uint32_t in_index) const;
 
 private:
+    /// Releases inputs that are gone and lists those that need a cluster. If a key appears twice, the first input wins.
+    void MapInputs(const ClusterInput* in_pInputs, uint32_t in_numInputs);
+
+    void AddPending(uint64_t in_key, uint32_t in_inputIndex);
+
+    /// Creates slots for new inputs and turns the pending list into slot indices.
+    void AssignPendingSlots(const ClusterInput* in_pInputs);
+
+    void InitSlot(uint32_t in_slot, uint32_t in_inputIndex, const ClusterInput& in_input);
+    void UpdateSlots(const ClusterInput* in_pInputs, const ClusterEngineSettings& in_settings);
+
+    /// Returns the range in double precision.
+    static double ReadPosition(ClusterSlot& io_slot, const ClusterVec3& in_position, const ClusterEngineSettings& in_settings);
+
     void BuildReport(const ClusterEngineSettings& in_settings);
     void WriteInfo(uint32_t in_cluster, ClusterInfo& out_info) const;
     void WriteContributions(const ClusterData& in_cluster, uint32_t in_reportIndex);
 
     ClusterStore m_store;
     ClusterGeometry m_geometry;
-    ClusterPlacement m_placement;
-    ClusterInputMapper m_inputMapper;
-    ClusterMerger m_merger;
+    ClusterMembership m_membership;
 };

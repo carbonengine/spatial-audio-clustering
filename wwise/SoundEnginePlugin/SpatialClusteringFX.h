@@ -28,13 +28,25 @@ the specific language governing permissions and limitations under the License.
 #define SpatialClusteringFX_H
 
 #include "ClusterEngine.h"
-#include "SpatialClusteringAllocator.h"
 #include "SpatialClusteringFXParams.h"
 
 #include <AK/SoundEngine/Common/AkAudioObject.h>
 #include <AK/SoundEngine/Common/IAkPluginHashTable.h>
 #include <AK/Tools/Common/AkArray.h>
 #include <AK/Tools/Common/AkMonitorError.h>
+
+/// Lets the cluster engine allocate through the Wwise plug-in allocator.
+class SpatialClusteringAllocator final : public ClusterAllocator
+{
+public:
+    SpatialClusteringAllocator();
+    void Init(AK::IAkPluginMemAlloc* in_pAllocator);
+    void* Alloc(size_t in_size) override;
+    void Free(void* in_pBlock) override;
+
+private:
+    AK::IAkPluginMemAlloc* m_pAllocator;
+};
 
 /// Out-of-place object effect: mixes clusterable inputs into cluster outputs and passes the rest through.
 class SpatialClusteringFX

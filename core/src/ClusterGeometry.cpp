@@ -16,7 +16,6 @@
 
 #include "ClusterGeometry.h"
 
-#include "ClusterConstants.h"
 #include "ClusterMath.h"
 
 #include <cfloat>

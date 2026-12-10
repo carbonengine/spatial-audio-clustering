@@ -56,37 +56,20 @@ if(NOT TARGET Wwise::Wwise)
 endif()
 
 set(SPATIALCLUSTERING_RUNTIME_SOURCES
-    core/src/ClusterAllocator.h
-    core/src/ClusterConstants.h
     core/src/ClusterEngine.cpp
     core/src/ClusterEngine.h
     core/src/ClusterGeometry.cpp
     core/src/ClusterGeometry.h
-    core/src/ClusterIndexPool.cpp
-    core/src/ClusterIndexPool.h
-    core/src/ClusterInputMapper.cpp
-    core/src/ClusterInputMapper.h
-    core/src/ClusterKeyTable.cpp
-    core/src/ClusterKeyTable.h
     core/src/ClusterMath.cpp
     core/src/ClusterMath.h
-    core/src/ClusterMerger.cpp
-    core/src/ClusterMerger.h
+    core/src/ClusterMembership.cpp
+    core/src/ClusterMembership.h
     core/src/ClusterMixer.cpp
     core/src/ClusterMixer.h
-    core/src/ClusterPlacement.cpp
-    core/src/ClusterPlacement.h
-    core/src/ClusterEngineSettings.cpp
-    core/src/ClusterEngineSettings.h
-    core/src/ClusterSort.cpp
-    core/src/ClusterSort.h
-    core/src/ClusterState.h
     core/src/ClusterStore.cpp
     core/src/ClusterStore.h
     core/src/ClusterTypes.cpp
     core/src/ClusterTypes.h
-    wwise/SoundEnginePlugin/SpatialClusteringAllocator.cpp
-    wwise/SoundEnginePlugin/SpatialClusteringAllocator.h
     wwise/SoundEnginePlugin/SpatialClusteringFX.cpp
     wwise/SoundEnginePlugin/SpatialClusteringFX.h
     wwise/SoundEnginePlugin/SpatialClusteringFXParams.cpp
